@@ -660,11 +660,10 @@ App.views.chat = {
 
 // קישור לצ'אט הקבוצתי בראש התפריט, רק למי שיש קבוצות או קבוצות פתוחות להצטרפות
 async function checkGroups() {
-    const r = await api('/groups/me');
+    const r = await api('/gc/site-badge');
     let a = document.getElementById('side-groups');
-    const has = r.ok && ((r.data.groups || []).length || (r.data.discover || []).length);
-    if (!has) { if (a) a.remove(); return; }
-    const unread = (r.data.groups || []).reduce((n, g) => n + (g.unread || 0), 0);
+    if (!r.ok || !r.data.show) { if (a) a.remove(); return; }
+    const unread = r.data.unread || 0;
     if (!a) {
         a = document.createElement('a');
         a.id = 'side-groups'; a.className = 'icon-btn'; a.href = '/salamon/groups'; a.title = 'קבוצות'; a.setAttribute('aria-label', 'קבוצות');

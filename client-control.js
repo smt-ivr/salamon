@@ -3894,63 +3894,186 @@ async function setAppBlocked(phone, blocked) {
 }
 
 // ---------- Groups ----------
+// הצ'אט הקבוצתי: קבוצות, חשבונות המשתמשים שלו, והגדרות כלליות (הרשמה, כניסה עם עכשיו סלומון, מי יוצר קבוצות)
 
 const G_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
-const G_LOG = { CREATE: 'יצירה', SETTINGS: 'הגדרות', JOIN: 'הצטרפות', JOIN_REQUEST: 'בקשת הצטרפות', LEAVE: 'עזיבה', APPROVE: 'אישור', REJECT: 'דחייה', REMOVE: 'הסרה', BAN: 'חסימה', UNBAN: 'ביטול חסימה', MUTE: 'השתקה', UNMUTE: 'ביטול השתקה', PROMOTE: 'מינוי למפקח', DEMOTE: 'הסרת מפקח', RENAME: 'שינוי שם', INVITE_CREATE: 'יצירת הזמנה', INVITE_REVOKE: 'ביטול הזמנה', PIN: 'הצמדה', UNPIN: 'ביטול הצמדה', DELETE_MESSAGE: 'מחיקת הודעה', ADD_MEMBERS: 'הוספת חברים', ARCHIVE: 'ארכיון' };
+const G_LOG = { CREATE: 'יצירה', SETTINGS: 'הגדרות', JOIN: 'הצטרפות', JOIN_REQUEST: 'בקשת הצטרפות', LEAVE: 'עזיבה', APPROVE: 'אישור', REJECT: 'דחייה', REMOVE: 'הסרה', BAN: 'חסימה', UNBAN: 'ביטול חסימה', MUTE: 'השתקה', UNMUTE: 'ביטול השתקה', PROMOTE: 'מינוי למפקח', DEMOTE: 'הסרת מפקח', OWNER: 'מינוי לבעלים', RENAME: 'שינוי שם', INVITE_CREATE: 'יצירת הזמנה', INVITE_REVOKE: 'ביטול הזמנה', PIN: 'הצמדה', UNPIN: 'ביטול הצמדה', DELETE_MESSAGE: 'מחיקת הודעה', RESTORE_MESSAGE: 'שחזור הודעה', ADD_MEMBERS: 'הוספת חברים', ARCHIVE: 'ארכיון', UNARCHIVE: 'החזרה מארכיון' };
+const G_ROLE = { owner: '<span class="badge accent">בעלים</span>', moderator: '<span class="badge info">מפקח</span>' };
 
-async function loadGroups(enabled) {
-    $('#groups-body').innerHTML = loadingRows(8, 3);
-    const r = await api('/admin/groups', enabled === undefined ? {} : { enabled });
-    if (!r.ok) { $('#groups-body').innerHTML = emptyRow(8, r.error, 'fa-circle-exclamation'); return; }
+async function loadGroups() {
+    $('#groups-body').innerHTML = loadingRows(7, 3);
+    const r = await api('/admin/gc/groups');
+    if (!r.ok) { $('#groups-body').innerHTML = emptyRow(7, r.error, 'fa-circle-exclamation'); return; }
     S.groups = r.data;
     renderGroups();
+    if (S.gcTab === 'accounts') loadGcAccounts();
+    if (S.gcTab === 'settings') renderGcSettings();
+}
+
+function switchGcTab(tab) {
+    S.gcTab = tab;
+    $$('#gc-tabs button').forEach(b => b.classList.toggle('active', b.dataset.gctab === tab));
+    $$('.gc-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+    if (tab === 'accounts') loadGcAccounts();
+    if (tab === 'settings') renderGcSettings();
 }
 
 function renderGroups() {
-    const d = S.groups, list = d.groups || [];
-    $('#groups-enabled').checked = !!d.enabled;
+    const d = S.groups, list = d.groups || [], st = d.settings || {};
+    $('#groups-enabled').checked = st.groups_enabled !== '0';
     const active = list.filter(g => !g.archived);
     $('#groups-kpis').innerHTML = [
-        kpi('fa-people-group', 'accent', 'קבוצות פעילות', num(active.length), d.enabled ? 'הצ׳אט הקבוצתי פעיל' : 'הצ׳אט הקבוצתי כבוי'),
-        kpi('fa-users', 'good', 'חברים', num(active.reduce((n, g) => n + g.members, 0)), `${num(active.reduce((n, g) => n + g.guests, 0))} אורחים מבחוץ`),
+        kpi('fa-people-group', 'accent', 'קבוצות פעילות', num(active.length), st.groups_enabled !== '0' ? 'הצ׳אט הקבוצתי פעיל' : 'הצ׳אט הקבוצתי כבוי'),
+        kpi('fa-id-card', 'good', 'חשבונות', num(d.accounts.total), `${num(d.accounts.week)} חדשים השבוע`),
         kpi('fa-user-clock', active.some(g => g.pending) ? 'warn' : '', 'ממתינים לאישור', num(active.reduce((n, g) => n + g.pending, 0)), 'בכל הקבוצות'),
         kpi('fa-comments', 'accent', 'הודעות השבוע', num(active.reduce((n, g) => n + g.week, 0)), '7 ימים אחרונים'),
     ].join('');
     $('#groups-body').innerHTML = list.length ? list.map(g => `<tr>
         <td><div class="row" style="gap:10px;"><span class="avatar sm" style="background:${esc(g.color || '#0b8043')};color:#fff;border-radius:10px;">${esc(String(g.name).charAt(0))}</span><div><b>${esc(g.name)}</b><div class="muted" style="font-size:12px;">${esc(g.description || '')}</div></div></div></td>
-        <td>${num(g.members)}</td><td>${num(g.moderators)}</td><td>${num(g.guests)}</td>
+        <td>${num(g.members)}</td><td>${num(g.moderators)}</td>
         <td>${g.pending ? `<span class="badge warn">${num(g.pending)}</span>` : '0'}</td><td>${num(g.week)}</td>
         <td>${g.archived ? '<span class="badge">ארכיון</span>' : `${g.settings.visibility === 'private' ? '<span class="badge">פרטית</span>' : g.settings.visibility === 'public' ? '<span class="badge good">ציבורית</span>' : '<span class="badge info">בבקשה</span>'}${g.settings.whoCanPost === 'moderators' ? ' <span class="badge accent">ערוץ</span>' : ''}${g.settings.hours.enabled ? ` <span class="badge ${g.hours.open ? 'good' : 'warn'}">${g.hours.open ? 'פתוח' : 'מחוץ לשעות'}</span>` : ''}`}</td>
         <td class="nowrap"><button class="btn btn-sm" data-action="group-edit" data-id="${g.id}"><i class="fa-solid fa-pen"></i> ניהול</button> <button class="btn btn-sm" data-action="groups-open-app" data-id="${g.id}" title="פתיחה בצ'אט הקבוצתי"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></td>
-    </tr>`).join('') : emptyRow(8, 'עדיין אין קבוצות. צור/י את הראשונה.', 'fa-people-group');
+    </tr>`).join('') : emptyRow(7, 'עדיין אין קבוצות. צור/י את הראשונה.', 'fa-people-group');
 }
+
+// ---------- הגדרות כלליות ----------
+
+function renderGcSettings() {
+    const st = (S.groups && S.groups.settings) || {};
+    const opt = (v, cur, l) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`;
+    $('#gc-settings').innerHTML = `<div class="stack" style="max-width:640px;">
+        <div class="field"><label>הרשמה של משתמשים חדשים</label><select class="input" id="gcs-reg">
+            ${opt('open', st.gc_registration, 'פתוחה לכולם')}${opt('invite', st.gc_registration, 'רק דרך קישור הזמנה לקבוצה')}${opt('closed', st.gc_registration, 'סגורה: חשבונות נפתחים רק כאן, במרכז השליטה')}</select></div>
+        <div class="field"><label>מי יכול ליצור קבוצות</label><select class="input" id="gcs-create">
+            ${opt('admin', st.gc_group_creation, 'רק ההנהלה')}${opt('all', st.gc_group_creation, 'כל משתמש רשום (הוא יהיה הבעלים של הקבוצה)')}</select></div>
+        <div class="setting-group">
+            <div class="setting"><div class="s-text"><div class="s-title">כניסה עם חשבון עכשיו סלומון</div><div class="s-desc">מי שמחובר לאתר נכנס בלחיצה, ונוצר לו חשבון בצ'אט שמקושר לטלפון. כשכבוי, נכנסים רק עם שם משתמש וסיסמה.</div></div><label class="switch"><input type="checkbox" id="gcs-salamon" ${st.gc_salamon_login !== '0' ? 'checked' : ''}><span></span></label></div>
+        </div>
+        <div class="row"><div class="spacer"></div><button class="btn btn-primary" data-action="gc-settings-save"><i class="fa-solid fa-check"></i> שמירה</button></div>
+    </div>`;
+}
+
+async function saveGcSettings(extra) {
+    const settings = extra || { registration: $('#gcs-reg').value, groupCreation: $('#gcs-create').value, salamonLogin: $('#gcs-salamon').checked };
+    const r = await api('/admin/gc/settings', { settings });
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    toast('נשמר', 'good');
+    loadGroups();
+}
+
+// ---------- חשבונות ----------
+
+async function loadGcAccounts() {
+    const body = $('#gc-acc-body');
+    body.innerHTML = loadingRows(6, 4);
+    const r = await api('/admin/gc/accounts', { q: ($('#gc-acc-q').value || '').trim(), status: $('#gc-acc-status').value });
+    if (!r.ok) { body.innerHTML = emptyRow(6, r.error, 'fa-circle-exclamation'); return; }
+    S.gcAccounts = r.data.accounts;
+    $('#gc-acc-total').textContent = `${num(r.data.total)} חשבונות`;
+    body.innerHTML = r.data.accounts.length ? r.data.accounts.map(a => `<tr>
+        <td><div class="row" style="gap:10px;"><span class="avatar sm" style="background:${esc(a.color)};color:#fff;">${esc(String(a.name).charAt(0))}</span><div><b>${esc(a.name)}</b>${a.status === 'blocked' ? ' <span class="badge bad">חסום</span>' : ''}<div class="muted ltr" style="font-size:12px;text-align:right;">${a.username ? '@' + esc(a.username) : '<span style="direction:rtl">ללא שם משתמש</span>'}</div></div></div></td>
+        <td class="ltr" style="text-align:right;font-size:13px;">${esc(a.email || '')}</td>
+        <td>${a.linkedSalamon ? `<span class="badge info" title="מקושר לטלפון"><i class="fa-solid fa-link"></i> <span class="ltr">${esc(a.phone)}</span></span>` : '<span class="muted">—</span>'}${a.hasPassword ? '' : ' <span class="badge" title="נכנס רק עם עכשיו סלומון">ללא סיסמה</span>'}</td>
+        <td>${num(a.groups)}</td>
+        <td class="muted nowrap" style="font-size:12px;">${a.lastSeenAt ? esc(relTime(a.lastSeenAt)) : 'לא נכנס עדיין'}<div>נוצר ${esc(fmtDate(a.createdAt))}</div></td>
+        <td><select class="input" data-gca="${esc(a.id)}" style="width:auto;height:34px;font-size:13px;">
+            <option value="">פעולה…</option><option value="edit">עריכת פרטים</option>
+            ${a.username ? '<option value="reset-password">סיסמה זמנית חדשה</option>' : ''}
+            <option value="logout">ניתוק מכל המכשירים</option>
+            ${a.linkedSalamon ? '<option value="unlink">ניתוק מעכשיו סלומון</option>' : ''}
+            ${a.status === 'blocked' ? '<option value="unblock">ביטול חסימה</option>' : '<option value="block">חסימת החשבון</option>'}
+            <option value="delete">מחיקת החשבון</option>
+        </select></td>
+    </tr>`).join('') : emptyRow(6, 'לא נמצאו חשבונות', 'fa-id-card');
+    $$('[data-gca]', body).forEach(sel => sel.addEventListener('change', () => { const v = sel.value; sel.value = ''; if (v) gcAccountAction(sel.dataset.gca, v); }));
+}
+
+function showTempPassword(name, username, pw) {
+    dialog({ title: 'סיסמה זמנית', icon: 'info', text: `מסרו ל${name} את פרטי הכניסה. מומלץ להחליף את הסיסמה אחרי הכניסה הראשונה.`, extra: `<div class="card" style="padding:12px;margin-top:10px;"><div>שם משתמש: <b class="ltr">${esc(username)}</b></div><div>סיסמה: <b class="ltr" style="user-select:all;">${esc(pw)}</b></div><div class="muted" style="font-size:12px;margin-top:6px;">כתובת: ${esc(location.origin)}/salamon/groups</div></div>`, buttons: [{ label: 'סגירה', value: 'ok', cls: 'btn-primary' }] });
+}
+
+async function gcAccountAction(id, action) {
+    const a = (S.gcAccounts || []).find(x => x.id === id);
+    if (!a) return;
+    if (action === 'edit') {
+        const d = await dialog({ title: `עריכת ${a.name}`, icon: 'info', extra: `<div class="stack" style="margin-top:8px;">
+            <div class="field"><label>שם תצוגה</label><input class="input" name="displayName" value="${esc(a.name)}"></div>
+            <div class="field"><label>שם משתמש</label><input class="input ltr" name="username" value="${esc(a.username)}"></div>
+            <div class="field"><label>מייל</label><input class="input ltr" name="email" value="${esc(a.email)}"></div></div>`, buttons: [{ label: 'ביטול' }, { label: 'שמירה', value: 'ok', cls: 'btn-primary' }] });
+        if (!d) return;
+        const vals = Object.fromEntries(Object.entries(d.extra || {}).map(([k, v]) => [k, String(v).trim()]));
+        const r = await api('/admin/gc/account', { id, action: 'update', ...vals });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        toast('נשמר', 'good'); loadGcAccounts(); return;
+    }
+    const confirmText = {
+        block: ['חסימת חשבון', `${a.name} לא יוכל להיכנס לצ'אט הקבוצתי, וינותק מכל המכשירים.`, 'חסימה'],
+        delete: ['מחיקת חשבון', `החשבון של ${a.name} יימחק והוא יוסר מכל הקבוצות. ההודעות שלו יישארו.`, 'מחיקה לצמיתות'],
+        unlink: ['ניתוק מעכשיו סלומון', 'הכניסה בלחיצה מהאתר תפסיק לעבוד עבור החשבון הזה.', 'ניתוק'],
+        'reset-password': ['סיסמה זמנית חדשה', 'הסיסמה הנוכחית תפסיק לעבוד והחשבון ינותק מכל המכשירים.', 'יצירת סיסמה'],
+    }[action];
+    if (confirmText && !(await confirmDanger(...confirmText))) return;
+    const r = action === 'unlink' ? await api('/admin/gc/account', { id, action: 'update', unlinkSalamon: true }) : await api('/admin/gc/account', { id, action });
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    if (r.data.tempPassword) showTempPassword(a.name, a.username, r.data.tempPassword);
+    else toast('בוצע', 'good');
+    loadGcAccounts();
+}
+
+async function createGcAccount() {
+    const d = await dialog({ title: 'חשבון חדש בצ\'אט הקבוצתי', icon: 'info', text: 'תיווצר סיסמה זמנית שתמסרו למשתמש.', extra: `<div class="stack" style="margin-top:8px;">
+        <div class="field"><label>שם תצוגה</label><input class="input" name="displayName"></div>
+        <div class="field"><label>שם משתמש</label><input class="input ltr" name="username" placeholder="israel.cohen"></div>
+        <div class="field"><label>מייל (לא חובה)</label><input class="input ltr" name="email"></div></div>`, buttons: [{ label: 'ביטול' }, { label: 'יצירה', value: 'ok', cls: 'btn-primary' }] });
+    if (!d) return;
+    const vals = Object.fromEntries(Object.entries(d.extra || {}).map(([k, v]) => [k, String(v).trim()]));
+    const r = await api('/admin/gc/account', { action: 'create', ...vals });
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    showTempPassword(vals.displayName, vals.username.toLowerCase(), r.data.tempPassword);
+    loadGcAccounts();
+}
+
+// ---------- קבוצה ----------
 
 function groupSettingsHtml(s, g) {
     const sw = (k, title, desc = '', val = s[k], attr = 'data-k') => `<div class="setting"><div class="s-text"><div class="s-title">${title}</div>${desc ? `<div class="s-desc">${desc}</div>` : ''}</div><label class="switch"><input type="checkbox" ${attr}="${k}" ${val ? 'checked' : ''}><span></span></label></div>`;
-    const sel = (k, label, opts) => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+    const sel = (k, label, opts, hint = '') => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>${hint ? `<div class="muted" style="font-size:12px;margin-top:4px;">${hint}</div>` : ''}</div>`;
+    const mins = [[0, 'ללא הגבלה'], [5, '5 דקות'], [15, '15 דקות'], [60, 'שעה'], [1440, 'יום']];
     return `<div class="stack">
         <div class="grid-2"><div class="field"><label>שם הקבוצה</label><input class="input" data-g="name" maxlength="60" value="${esc(g.name || '')}" required></div>
         <div class="field"><label>צבע</label><input type="color" class="input" data-g="color" value="${esc(g.color || '#0b8043')}" style="height:42px;padding:4px;"></div></div>
         <div class="field"><label>תיאור</label><input class="input" data-g="description" maxlength="300" value="${esc(g.description || '')}"></div>
         <div class="field"><label>הודעת פתיחה (מוצגת בראש הקבוצה)</label><textarea class="input" data-k="welcome" rows="3" maxlength="1000">${esc(s.welcome || '')}</textarea></div>
         <h4 class="sec-title">מי נכנס</h4>
-        ${sel('visibility', 'משתמשי האתר', [['private', 'רק מי שצורף או הוזמן'], ['request', 'רואים את הקבוצה ומבקשים להצטרף'], ['public', 'רואים ומצטרפים חופשי']])}
-        <div class="setting-group">${sw('userApproval', 'אישור מפקח למשתמשי אתר', 'גם בהצטרפות דרך קישור הזמנה')}${sw('allowGuests', 'אורחים מבחוץ', 'רק דרך קישור הזמנה, עם שם וטלפון')}${sw('guestApproval', 'אישור מפקח לאורחים')}${sw('guestPhoneRequired', 'אורח חייב להזין טלפון')}</div>
+        ${sel('visibility', 'מי רואה את הקבוצה', [['private', 'רק מי שצורף או הוזמן'], ['request', 'כל החשבונות רואים ומבקשים להצטרף'], ['public', 'כל החשבונות רואים ומצטרפים חופשי']])}
+        <div class="setting-group">${sw('joinApproval', 'אישור מפקח לכל מצטרף', 'גם בהצטרפות דרך קישור הזמנה')}${sw('membersCanInvite', 'גם חברים רגילים יוצרים קישורי הזמנה')}</div>
         <h4 class="sec-title">כתיבה וקבצים</h4>
         ${sel('whoCanPost', 'מי כותב', [['all', 'כל החברים'], ['moderators', 'רק מפקחים (ערוץ הודעות)']])}
         <div class="grid-2">
             ${sel('slowModeSeconds', 'השהיה בין הודעות', [[0, 'ללא'], [5, '5 שניות'], [15, '15 שניות'], [30, '30 שניות'], [60, 'דקה'], [300, '5 דקות'], [900, '15 דקות'], [3600, 'שעה']])}
             ${sel('maxMessageLength', 'אורך הודעה מרבי', [[200, '200'], [500, '500'], [1000, '1000'], [2000, '2000'], [4000, '4000']])}
             ${sel('maxFileMb', 'גודל קובץ מרבי', [[1, '1MB'], [5, '5MB'], [10, '10MB'], [20, '20MB']])}
-            ${sel('showMembers', 'מי רואה את רשימת החברים', [['all', 'כולם'], ['moderators', 'רק מפקחים']])}
         </div>
-        <div class="setting-group">${sw('guestsCanPost', 'אורחים יכולים לכתוב')}${sw('allowFiles', 'שליחת קבצים')}${sw('guestsCanSendFiles', 'אורחים יכולים לשלוח קבצים')}${sw('allowReplies', 'תגובה לציטוט')}${sw('allowEditOwn', 'עריכת הודעות עצמיות')}${sw('allowDeleteOwn', 'מחיקת הודעות עצמיות')}${sw('showReadCount', 'הצגת "נקרא ע״י"')}</div>
+        <div class="setting-group">${sw('allowFiles', 'שליחת קבצים')}${sw('allowReplies', 'ציטוט ותשובה')}${sw('allowReactions', 'תגובות באימוג׳י')}</div>
+        <h4 class="sec-title">עריכה ומחיקה</h4>
+        <div class="setting-group">${sw('allowEditOwn', 'חברים עורכים הודעות שלהם')}</div>
+        <div class="grid-2">
+            ${sel('editWindowMinutes', 'זמן לעריכה אחרי השליחה', mins)}
+            ${sel('editHistory', 'מי רואה מה שונה בהודעה', [['all', 'כל החברים'], ['moderators', 'רק מפקחים (והכותב)'], ['none', 'אף אחד']])}
+        </div>
+        <div class="setting-group">${sw('allowDeleteOwn', 'חברים מוחקים הודעות שלהם')}</div>
+        ${sel('deleteWindowMinutes', 'זמן למחיקה אחרי השליחה', mins)}
+        <div class="setting-group">${sw('deletedPlaceholder', 'להשאיר "ההודעה נמחקה" במקום ההודעה', 'כשכבוי, ההודעה נעלמת לגמרי')}${sw('moderatorsSeeDeleted', 'מפקחים רואים תוכן שנמחק ויכולים לשחזר')}</div>
+        <h4 class="sec-title">פרטיות</h4>
+        ${sel('showMembers', 'מי רואה את רשימת החברים', [['all', 'כולם'], ['moderators', 'רק מפקחים']])}
+        <div class="setting-group">${sw('readReceipts', 'אישורי קריאה ("נקרא ע״י")')}${sw('showOnline', 'להציג מי מחובר עכשיו')}</div>
         <h4 class="sec-title">שעות פעילות (שעון ישראל)</h4>
         <div class="setting-group">${sw('enabled', 'הגבלה לפי שעות', '', s.hours.enabled, 'data-h')}${sw('exemptModerators', 'המפקחים לא מוגבלים', '', s.hours.exemptModerators, 'data-h')}</div>
         <div class="field"><label>מחוץ לשעות</label><select class="input" data-h="mode"><option value="readonly" ${s.hours.mode === 'readonly' ? 'selected' : ''}>אפשר לקרוא, אי אפשר לכתוב</option><option value="closed" ${s.hours.mode === 'closed' ? 'selected' : ''}>הקבוצה סגורה לגמרי</option></select></div>
         ${s.hours.days.map((d, i) => `<div class="row" style="gap:10px;"><span style="width:52px;">יום ${G_DAYS[i]}</span><label class="switch"><input type="checkbox" data-day="${i}" data-f="on" ${d.on ? 'checked' : ''}><span></span></label><input type="time" class="input" data-day="${i}" data-f="from" value="${esc(d.from)}" style="width:auto;"><span class="muted">עד</span><input type="time" class="input" data-day="${i}" data-f="to" value="${esc(d.to)}" style="width:auto;"></div>`).join('')}
-        <h4 class="sec-title">הרשאות המפקחים</h4>
-        <div class="setting-group">${[['approve', 'אישור מצטרפים'], ['remove', 'הסרת חברים'], ['ban', 'חסימה'], ['mute', 'השתקה'], ['deleteMessages', 'מחיקת הודעות של אחרים'], ['pin', 'הצמדת הודעות'], ['invites', 'ניהול קישורי הזמנה'], ['editSettings', 'שינוי הגדרות הקבוצה'], ['seePhones', 'צפייה במספרי טלפון']].map(([k, l]) => sw(k, l, '', s.moderatorPerms[k], 'data-mp')).join('')}</div>
+        <h4 class="sec-title">מה מפקחים רשאים לעשות</h4>
+        <div class="setting-group">${[['approve', 'אישור מצטרפים'], ['add', 'הוספת חברים'], ['remove', 'הסרת חברים'], ['ban', 'חסימה'], ['mute', 'השתקה'], ['deleteMessages', 'מחיקת הודעות של אחרים'], ['pin', 'הצמדת הודעות'], ['invites', 'ניהול קישורי הזמנה'], ['editSettings', 'שינוי הגדרות הקבוצה'], ['viewLog', 'צפייה ביומן']].map(([k, l]) => sw(k, l, '', s.moderatorPerms[k], 'data-mp')).join('')}</div>
     </div>`;
 }
 
@@ -3970,7 +4093,7 @@ function openGroupDrawer(id) {
     if (!g) return;
     S.groupEdit = { id: id || null, g };
     $('#gd-title').textContent = id ? g.name : 'קבוצה חדשה';
-    $('#gd-sub').textContent = id ? `${g.members} חברים · ${g.moderators} מפקחים · ${g.guests} אורחים` : 'אחרי היצירה אפשר להוסיף חברים והזמנות';
+    $('#gd-sub').textContent = id ? `${g.members} חברים · ${g.moderators} מפקחים${g.pending ? ` · ${g.pending} ממתינים` : ''}` : 'אחרי היצירה אפשר להוסיף חברים והזמנות';
     $$('#gd-tabs .drawer-tab').forEach(t => { t.hidden = !id && t.dataset.gtab !== 'settings'; });
     $('#gd-archive').hidden = !id; $('#gd-delete').hidden = !id;
     $('#gd-archive').innerHTML = g.archived ? '<i class="fa-solid fa-box-open"></i> החזרה מארכיון' : '<i class="fa-solid fa-box-archive"></i> ארכיון';
@@ -3986,50 +4109,47 @@ async function switchGroupTab(tab) {
     if (tab === 'settings') { body.innerHTML = groupSettingsHtml(e.g.settings, e.g); return; }
     body.innerHTML = '<div class="empty"><i class="fa-solid fa-circle-notch spin"></i></div>';
     if (tab === 'members') {
-        const r = await api('/groups/mod/members', { groupId: e.id });
+        const r = await api('/gc/mod/members', { groupId: e.id });
         if (!r.ok) { body.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
         const ms = r.data.members;
         const row = m => `<div class="row" style="gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
-            <div style="flex:1;min-width:0;"><b>${esc(m.name)}</b> ${m.role === 'moderator' ? '<span class="badge accent">מפקח</span>' : ''}${m.guest ? ' <span class="badge warn">אורח</span>' : ''}${m.status === 'pending' ? ' <span class="badge warn">ממתין</span>' : ''}${m.status === 'banned' ? ` <span class="badge bad">חסום${m.bannedUntil ? ' עד ' + esc(fmtDate(m.bannedUntil)) : ''}</span>` : ''}${m.mutedUntil ? ` <span class="badge warn">מושתק עד ${esc(fmtDate(m.mutedUntil))}</span>` : ''}
-                <div class="muted" style="font-size:12px;"><span class="ltr">${esc(m.phone || '')}</span>${m.banReason ? ' · ' + esc(m.banReason) : ''}${m.lastSeenAt ? ' · נראה ' + esc(relTime(m.lastSeenAt)) : ''}</div></div>
+            <div style="flex:1;min-width:0;"><b>${esc(m.name)}</b> ${G_ROLE[m.role] || ''}${m.status === 'pending' ? ' <span class="badge warn">ממתין</span>' : ''}${m.status === 'banned' ? ` <span class="badge bad">חסום${m.bannedUntil ? ' עד ' + esc(fmtDate(m.bannedUntil)) : ''}</span>` : ''}${m.mutedUntil ? ` <span class="badge warn">מושתק עד ${esc(fmtDate(m.mutedUntil))}</span>` : ''}
+                <div class="muted" style="font-size:12px;">${m.username ? `<span class="ltr">@${esc(m.username)}</span>` : ''}${m.contact ? ` · <span class="ltr">${esc(m.contact)}</span>` : ''}${m.banReason ? ' · ' + esc(m.banReason) : ''}${m.lastSeenAt ? ' · נראה ' + esc(relTime(m.lastSeenAt)) : ''}</div></div>
             <select class="input" data-gm="${esc(m.key)}" style="width:auto;height:34px;font-size:13px;">
                 <option value="">פעולה…</option>
                 ${m.status === 'pending' ? '<option value="approve">אישור</option><option value="reject">דחייה</option>' : ''}
                 ${m.status === 'banned' ? '<option value="unban">ביטול חסימה</option>' : ''}
                 ${m.status === 'active' ? `${m.mutedUntil ? '<option value="unmute">ביטול השתקה</option>' : '<option value="mute:60">השתקה לשעה</option><option value="mute:1440">השתקה ליום</option><option value="mute:0">השתקה ללא הגבלה</option>'}
                     <option value="ban:1440">חסימה ליום</option><option value="ban:10080">חסימה לשבוע</option><option value="ban:0">חסימה ללא הגבלה</option><option value="remove">הסרה מהקבוצה</option>
-                    ${m.guest ? '' : m.role === 'moderator' ? '<option value="demote">הסרת מפקח</option>' : '<option value="promote">מינוי למפקח</option>'}<option value="rename">שינוי שם</option>` : ''}
-                ${m.guest ? '<option value="guest-block">חסימת האורח בכל הקבוצות</option>' : ''}
+                    ${m.role === 'member' ? '<option value="promote">מינוי למפקח</option>' : ''}${m.role === 'moderator' ? '<option value="demote">הסרת מפקח</option>' : ''}${m.role !== 'owner' ? '<option value="owner">מינוי לבעלים</option>' : '<option value="demote">הורדה לחבר רגיל</option>'}<option value="rename">שינוי השם בקבוצה</option>` : ''}
             </select></div>`;
         body.innerHTML = `<form class="card" id="gd-add" style="padding:14px;margin-bottom:14px;">
-                <div class="field"><label>הוספת משתמשי אתר לפי טלפון</label><textarea class="input ltr" id="gd-phones" rows="2" placeholder="0501234567, 0527654321"></textarea></div>
-                <div class="row" style="gap:8px;"><select class="input" id="gd-role" style="width:auto;"><option value="member">כחברים</option><option value="moderator">כמפקחים</option></select><div class="spacer"></div><button class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> הוספה</button></div>
+                <div class="field"><label>הוספת חברים</label><textarea class="input ltr" id="gd-accounts" rows="2" placeholder="שמות משתמש, מיילים או טלפונים של חשבונות מקושרים, מופרדים בפסיק"></textarea></div>
+                <div class="row" style="gap:8px;"><select class="input" id="gd-role" style="width:auto;"><option value="member">כחברים</option><option value="moderator">כמפקחים</option><option value="owner">כבעלים</option></select><div class="spacer"></div><button class="btn btn-primary"><i class="fa-solid fa-user-plus"></i> הוספה</button></div>
+                <div class="muted" style="font-size:12px;margin-top:6px;">מי שאין לו חשבון - צרו לו חשבון בלשונית "חשבונות", או שלחו קישור הזמנה.</div>
             </form>
             ${ms.filter(m => m.status === 'pending').length ? `<h4 class="sec-title">ממתינים לאישור</h4>${ms.filter(m => m.status === 'pending').map(row).join('')}` : ''}
             <h4 class="sec-title">חברים (${ms.filter(m => m.status === 'active').length})</h4>${ms.filter(m => m.status === 'active').map(row).join('') || '<div class="empty">אין חברים</div>'}
             ${ms.filter(m => m.status === 'banned').length ? `<h4 class="sec-title">חסומים</h4>${ms.filter(m => m.status === 'banned').map(row).join('')}` : ''}`;
         $('#gd-add').addEventListener('submit', async ev => {
             ev.preventDefault();
-            const a = await api('/admin/groups/add-members', { groupId: e.id, phones: $('#gd-phones').value, role: $('#gd-role').value });
+            const accounts = $('#gd-accounts').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+            if (!accounts.length) return;
+            const a = await api('/gc/mod/add', { groupId: e.id, accounts, role: $('#gd-role').value });
             if (!a.ok) { toast(a.error, 'bad'); return; }
-            toast(`${a.data.added} נוספו${a.data.missing.length ? ` · אין חשבון באתר: ${a.data.missing.join(', ')}` : ''}`, a.data.missing.length ? 'info' : 'good');
+            const missing = a.data.missing || [];
+            toast(`${a.data.added} נוספו${missing.length ? ` · לא נמצא חשבון: ${missing.join(', ')}` : ''}`, missing.length ? 'info' : 'good');
             switchGroupTab('members'); loadGroups();
         });
         $$('[data-gm]', body).forEach(sel => sel.addEventListener('change', async () => {
             const [action, mins] = sel.value.split(':');
             if (!action) return;
             const key = sel.dataset.gm;
-            let r2;
-            if (action === 'guest-block') {
-                if (!(await confirmDanger('חסימת אורח', 'האורח לא יוכל להיכנס לאף קבוצה.', 'חסימה'))) { sel.value = ''; return; }
-                r2 = await api('/admin/groups/guest-block', { memberKey: key });
-            } else {
-                const extra = { minutes: mins !== undefined ? Number(mins) : undefined };
-                if (action === 'rename') { const d2 = await dialog({ title: 'שינוי שם בקבוצה', icon: 'info', input: { value: '' }, buttons: [{ label: 'ביטול' }, { label: 'שמירה', value: 'ok', cls: 'btn-primary' }] }); if (!d2 || !d2.input) { sel.value = ''; return; } extra.name = d2.input; }
-                if (action === 'ban') { const d2 = await dialog({ title: 'חסימה בקבוצה', text: 'סיבה (לא חובה)', icon: 'warn', input: { value: '' }, buttons: [{ label: 'ביטול' }, { label: 'חסימה', value: 'ok', cls: 'btn-danger-solid' }] }); if (!d2) { sel.value = ''; return; } extra.reason = d2.input; }
-                if (action === 'remove' && !(await confirmDanger('הסרה מהקבוצה', 'החבר יוסר מהקבוצה.', 'הסרה'))) { sel.value = ''; return; }
-                r2 = await api('/groups/mod/action', { groupId: e.id, memberKey: key, action, ...extra });
-            }
+            const extra = { minutes: mins !== undefined ? Number(mins) : undefined };
+            if (action === 'rename') { const d2 = await dialog({ title: 'שינוי השם בקבוצה', icon: 'info', input: { value: '' }, buttons: [{ label: 'ביטול' }, { label: 'שמירה', value: 'ok', cls: 'btn-primary' }] }); if (!d2 || !d2.input) { sel.value = ''; return; } extra.name = d2.input; }
+            if (action === 'ban') { const d2 = await dialog({ title: 'חסימה בקבוצה', text: 'סיבה (לא חובה)', icon: 'warn', input: { value: '' }, buttons: [{ label: 'ביטול' }, { label: 'חסימה', value: 'ok', cls: 'btn-danger-solid' }] }); if (!d2) { sel.value = ''; return; } extra.reason = d2.input; }
+            if (action === 'remove' && !(await confirmDanger('הסרה מהקבוצה', 'החבר יוסר מהקבוצה.', 'הסרה'))) { sel.value = ''; return; }
+            const r2 = await api('/gc/mod/action', { groupId: e.id, memberKey: key, action, ...extra });
             if (!r2.ok) { toast(r2.error, 'bad'); sel.value = ''; return; }
             toast('בוצע', 'good');
             switchGroupTab('members'); loadGroups();
@@ -4037,32 +4157,31 @@ async function switchGroupTab(tab) {
         return;
     }
     if (tab === 'invites') {
-        const r = await api('/groups/mod/invites', { groupId: e.id });
+        const r = await api('/gc/mod/invites', { groupId: e.id });
         if (!r.ok) { body.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
         const base = `${location.origin}/salamon/groups?invite=`;
         body.innerHTML = `<form class="card" id="gd-inv" style="padding:14px;margin-bottom:14px;">
-                <div class="field"><label>תיאור</label><input class="input" name="note" maxlength="80" placeholder="למשל: אורחים לכנס"></div>
+                <div class="field"><label>תיאור</label><input class="input" name="note" maxlength="80" placeholder="למשל: מתנדבים חדשים"></div>
                 <div class="grid-2">
                     <div class="field"><label>תוקף</label><select class="input" name="hours"><option value="1">שעה</option><option value="24">יום</option><option value="168" selected>שבוע</option><option value="720">חודש</option><option value="0">ללא הגבלה</option></select></div>
                     <div class="field"><label>מספר שימושים</label><select class="input" name="maxUses"><option value="0">ללא הגבלה</option><option value="1">1</option><option value="5">5</option><option value="10">10</option><option value="50">50</option><option value="200">200</option></select></div>
                 </div>
                 <div class="setting-group">
                     <div class="setting"><div class="s-text"><div class="s-title">אישור מפקח לכל מצטרף</div></div><label class="switch"><input type="checkbox" name="approval"><span></span></label></div>
-                    <div class="setting"><div class="s-text"><div class="s-title">משתמשי האתר</div></div><label class="switch"><input type="checkbox" name="allowUsers" checked><span></span></label></div>
-                    <div class="setting"><div class="s-text"><div class="s-title">אורחים מבחוץ</div><div class="s-desc">${e.g.settings.allowGuests ? 'נכנסים עם שם וטלפון' : 'כבוי בהגדרות הקבוצה'}</div></div><label class="switch"><input type="checkbox" name="allowGuests" ${e.g.settings.allowGuests ? 'checked' : 'disabled'}><span></span></label></div>
                     <div class="setting"><div class="s-text"><div class="s-title">מצטרפים כמפקחים</div></div><label class="switch"><input type="checkbox" name="mod"><span></span></label></div>
                 </div>
+                <div class="muted" style="font-size:12px;margin-top:6px;">מי שאין לו חשבון יוכל להירשם דרך הקישור${(S.groups.settings || {}).gc_registration === 'closed' ? ' - אבל ההרשמה סגורה כרגע בהגדרות הכלליות' : ''}.</div>
                 <div class="row" style="margin-top:10px;"><div class="spacer"></div><button class="btn btn-primary"><i class="fa-solid fa-link"></i> יצירת קישור</button></div>
             </form>
             ${r.data.invites.map(i => `<div class="card" style="padding:12px;margin-bottom:8px;">
                 <b>${esc(i.note || 'הזמנה')}</b> ${i.active ? '<span class="badge good">פעילה</span>' : i.revoked ? '<span class="badge bad">בוטלה</span>' : '<span class="badge">לא פעילה</span>'}
-                <div class="muted" style="font-size:12px;">${i.uses}${i.maxUses ? '/' + i.maxUses : ''} שימושים · ${i.expiresAt ? 'עד ' + esc(fmtDate(i.expiresAt)) : 'ללא תוקף'}${i.approval ? ' · באישור' : ''}${i.allowGuests ? ' · אורחים' : ''}${i.role === 'moderator' ? ' · כמפקחים' : ''}</div>
+                <div class="muted" style="font-size:12px;">${i.uses}${i.maxUses ? '/' + i.maxUses : ''} שימושים · ${i.expiresAt ? 'עד ' + esc(fmtDate(i.expiresAt)) : 'ללא תוקף'}${i.approval ? ' · באישור' : ''}${i.role === 'moderator' ? ' · כמפקחים' : ''}</div>
                 ${i.active ? `<div class="row" style="gap:6px;margin-top:6px;"><input class="input ltr" readonly value="${esc(base + i.code)}" style="font-size:12px;"><button type="button" class="btn btn-sm" data-action="copy-input">העתקה</button><button type="button" class="btn btn-sm btn-danger" data-action="group-invite-revoke" data-id="${esc(i.id)}">ביטול</button></div>` : ''}
             </div>`).join('') || '<div class="empty">אין הזמנות</div>'}`;
         $('#gd-inv').addEventListener('submit', async ev => {
             ev.preventDefault();
             const f = ev.target;
-            const a = await api('/groups/mod/invites', { groupId: e.id, create: { note: f.note.value.trim(), hours: Number(f.hours.value), maxUses: Number(f.maxUses.value), approval: f.approval.checked, allowUsers: f.allowUsers.checked, allowGuests: f.allowGuests.checked, role: f.mod.checked ? 'moderator' : 'member' } });
+            const a = await api('/gc/mod/invites', { groupId: e.id, create: { note: f.note.value.trim(), hours: Number(f.hours.value), maxUses: Number(f.maxUses.value), approval: f.approval.checked, role: f.mod.checked ? 'moderator' : 'member' } });
             if (!a.ok) { toast(a.error, 'bad'); return; }
             toast('קישור ההזמנה נוצר', 'good');
             switchGroupTab('invites');
@@ -4070,16 +4189,16 @@ async function switchGroupTab(tab) {
         return;
     }
     if (tab === 'log') {
-        const r = await api('/groups/mod/log', { groupId: e.id });
+        const r = await api('/gc/mod/log', { groupId: e.id });
         body.innerHTML = r.ok && r.data.log.length ? `<table class="tbl"><thead><tr><th>זמן</th><th>מי</th><th>פעולה</th><th>פרטים</th></tr></thead><tbody>${r.data.log.map(l => `<tr><td class="muted nowrap">${esc(fmtDate(l.at))}</td><td>${esc(l.actor)}</td><td><span class="badge">${esc(G_LOG[l.action] || l.action)}</span></td><td>${esc(l.details || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">היומן ריק</div>';
     }
 }
 
 async function saveGroup(archived) {
     const e = S.groupEdit;
-    const data = readGroupForm($('#gd-body'));
+    const data = S.groupTab === 'settings' ? readGroupForm($('#gd-body')) : { name: e.g.name, description: e.g.description, color: e.g.color, settings: e.g.settings };
     if (!String(data.name || '').trim()) { toast('חסר שם לקבוצה', 'bad'); return; }
-    const r = await api('/admin/groups/save', { id: e.id || undefined, ...data, archived: archived !== undefined ? archived : e.g.archived });
+    const r = await api('/admin/gc/group/save', { id: e.id || undefined, ...data, archived: archived !== undefined ? archived : e.g.archived });
     if (!r.ok) { toast(r.error, 'bad'); return; }
     toast(e.id ? 'הקבוצה נשמרה' : 'הקבוצה נוצרה', 'good');
     await loadGroups();
@@ -4508,15 +4627,18 @@ const ACTIONS = {
     'group-archive': () => saveGroup(!S.groupEdit.g.archived),
     'group-delete': async () => {
         if (!(await confirmDanger('מחיקת קבוצה', 'הקבוצה, כל ההודעות, הקבצים וההזמנות יימחקו לצמיתות.', 'מחיקה לצמיתות'))) return;
-        const r = await api('/admin/groups/delete', { id: S.groupEdit.id });
+        const r = await api('/admin/gc/group/delete', { id: S.groupEdit.id });
         if (!r.ok) { toast(r.error, 'bad'); return; }
         closeDrawers(); toast('הקבוצה נמחקה', 'good'); loadGroups();
     },
     'group-invite-revoke': async el => {
-        const r = await api('/groups/mod/invites', { groupId: S.groupEdit.id, revoke: el.dataset.id });
+        const r = await api('/gc/mod/invites', { groupId: S.groupEdit.id, revoke: el.dataset.id });
         if (!r.ok) { toast(r.error, 'bad'); return; }
         switchGroupTab('invites');
     },
+    'gc-tab': el => switchGcTab(el.dataset.gctab),
+    'gc-settings-save': () => saveGcSettings(),
+    'gc-account-new': () => createGcAccount(),
     'groups-open-app': el => openGroupsApp(el.dataset.id ? Number(el.dataset.id) : null),
     'copy-input': el => { const i = el.parentElement.querySelector('input'); navigator.clipboard?.writeText(i.value).then(() => toast('הועתק', 'good')).catch(() => { i.select(); document.execCommand('copy'); }); },
     'master-more': () => loadMaster(true),
@@ -4586,7 +4708,9 @@ function bindEvents() {
     $('#chat-settings-form').addEventListener('submit', saveChatSettings);
     $('#master-form').addEventListener('submit', saveMaster);
     $('#gd-tabs').addEventListener('click', e => { const b = e.target.closest('[data-gtab]'); if (b && S.groupEdit && S.groupEdit.id) switchGroupTab(b.dataset.gtab); });
-    $('#groups-enabled').addEventListener('change', e => loadGroups(e.target.checked));
+    $('#groups-enabled').addEventListener('change', e => saveGcSettings({ enabled: e.target.checked }));
+    { let t; $('#gc-acc-q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(loadGcAccounts, 300); }); }
+    $('#gc-acc-status').addEventListener('change', loadGcAccounts);
     $('#master-form').addEventListener('input', () => { S.masterFormDirty = true; });
     $('#master-pw-form').addEventListener('submit', saveMasterPassword);
     $('#master-search').addEventListener('input', debounce(e => { S.masterPhone = e.target.value.replace(/\D/g, ''); loadMaster(); }, 350));

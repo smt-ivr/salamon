@@ -1146,12 +1146,12 @@ async function handleEmailLink() {
 
 async function checkGroups() {
     try {
-        const r = await post('/groups/me');
+        const r = await post('/gc/site-badge');
         const nav = document.querySelector('.nav-menu');
         let item = document.getElementById('tab-btn-groups');
-        const has = r.ok && ((r.data.groups || []).length || (r.data.discover || []).length);
+        const has = r.ok && r.data.show;
         if (!has || !nav) { if (item) item.remove(); return; }
-        const unread = (r.data.groups || []).reduce((n, g) => n + (g.unread || 0), 0);
+        const unread = r.data.unread || 0;
         if (!item) {
             item = document.createElement('a');
             item.id = 'tab-btn-groups';

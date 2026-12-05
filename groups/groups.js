@@ -1,5 +1,6 @@
-// groups.js — צ'אט קבוצתי (כמו גוגל צ'אט), בכתובת /salamon/groups.
-// נכנסים עם החיבור של האתר, כאורח מקישור הזמנה, או כמנהל מתוך מרכז השליטה.
+// groups.js — הצ'אט הקבוצתי של עכשיו סלומון, בכתובת /salamon/groups.
+// חשבונות משלו (שם משתמש / מייל + סיסמה), עם אפשרות כניסה עם חשבון עכשיו סלומון.
+// עדכונים בזמן אמת דרך חיבור פתוח לשרת, ואם הוא חסום (למשל בסינון) - בדיקה כל כמה שניות.
 // כל ההרשאות נבדקות בשרת; כאן רק מציגים את מה שמותר לכל אחד.
 
 (() => {
@@ -7,27 +8,33 @@
 
 const API = location.origin + '/salamon/api';
 const EMOJIS = ['😊', '🙏', '👍', '❤️', '😂', '🙂', '😅', '🤔', '😮', '😢', '🎉', '✅', '❌', '🔥', '👏', '💪', '📞', '🎧', '⏳', '📩', '🙌', '😉', '🤝', '⭐'];
-const ROLE_TAG = { admin: '<span class="tag admin">מנהל</span>', moderator: '<span class="tag mod">מפקח</span>' };
+const COLORS = ['#1a73e8', '#0b8043', '#c5221f', '#e37400', '#8430ce', '#129eaf', '#d01884', '#5f6368', '#188038', '#a142f4'];
+const ROLE = { owner: ['בעלים', 'owner'], admin: ['מנהל', 'admin'], moderator: ['מפקח', 'mod'] };
 const DURATIONS = [[15, '15 דקות'], [60, 'שעה'], [1440, 'יום'], [10080, 'שבוע'], [43200, 'חודש'], [0, 'ללא הגבלה']];
-const LOG_LABELS = { CREATE: 'יצירת הקבוצה', SETTINGS: 'שינוי הגדרות', JOIN: 'הצטרפות', JOIN_REQUEST: 'בקשת הצטרפות', LEAVE: 'עזיבה', APPROVE: 'אישור', REJECT: 'דחייה', REMOVE: 'הסרה', BAN: 'חסימה', UNBAN: 'ביטול חסימה', MUTE: 'השתקה', UNMUTE: 'ביטול השתקה', PROMOTE: 'מינוי למפקח', DEMOTE: 'הסרת מפקח', RENAME: 'שינוי שם', INVITE_CREATE: 'יצירת הזמנה', INVITE_REVOKE: 'ביטול הזמנה', PIN: 'הצמדה', UNPIN: 'ביטול הצמדה', DELETE_MESSAGE: 'מחיקת הודעה', ADD_MEMBERS: 'הוספת חברים', ARCHIVE: 'העברה לארכיון' };
+const LOG_LABELS = { CREATE: 'יצירת הקבוצה', SETTINGS: 'הגדרות', JOIN: 'הצטרפות', JOIN_REQUEST: 'בקשת הצטרפות', LEAVE: 'עזיבה', APPROVE: 'אישור', REJECT: 'דחייה', REMOVE: 'הסרה', BAN: 'חסימה', UNBAN: 'ביטול חסימה', MUTE: 'השתקה', UNMUTE: 'ביטול השתקה', PROMOTE: 'מינוי למפקח', DEMOTE: 'הסרת מפקח', OWNER: 'מינוי לבעלים', RENAME: 'שינוי שם', INVITE_CREATE: 'יצירת הזמנה', INVITE_REVOKE: 'ביטול הזמנה', PIN: 'הצמדה', UNPIN: 'ביטול הצמדה', DELETE_MESSAGE: 'מחיקת הודעה', RESTORE_MESSAGE: 'שחזור הודעה', ADD_MEMBERS: 'הוספת חברים', ARCHIVE: 'ארכיון', UNARCHIVE: 'החזרה מארכיון' };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function rich(t) { return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`); }
-function store(kind) { try { return kind === 's' ? sessionStorage : localStorage; } catch (e) { return null; } }
-function getItem(k, kind) { try { return store(kind)?.getItem(k) || null; } catch (e) { return null; } }
-function setItem(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} } };
 
-const S = { auth: {}, me: null, groups: [], discover: [], gid: null, info: null, messages: [], hash: '', hasMore: false, perms: {}, replyTo: null, editId: null, attach: null, panel: null, modTab: 'pending', search: '', typingAt: 0, loadingOlder: false, fetching: false };
+const S = {
+    auth: {}, config: {}, me: null, groups: [], discover: [], canCreate: false, gid: null, info: null, messages: [], hash: '', hasMore: false, lastRead: 0, perms: {},
+    replyTo: null, editId: null, attach: null, panel: null, manageTab: 'requests', search: '', typingAt: 0, typingPeople: {}, loadingOlder: false, fetching: false,
+    ws: null, wsGroup: null, wsFails: 0, wsBlockedUntil: 0, pollTimer: null, unreadBelow: 0, inviteCode: null,
+};
 
-async function api(path, body = {}) {
+// ---------- תקשורת ----------
+
+async function api(path, data = {}) {
     try {
-        const res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...S.auth, ...body }) });
-        let data = {};
-        try { data = await res.json(); } catch (e) {}
-        const ok = res.ok && data.success !== false;
-        return { ok, status: res.status, data, error: ok ? null : (data.error || 'משהו השתבש, נסו שוב') };
+        const res = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...S.auth, ...data }) });
+        let d = {};
+        try { d = await res.json(); } catch (e) {}
+        const ok = res.ok && d.success !== false;
+        if (res.status === 401 && S.auth.token && !path.startsWith('/gc/auth/')) { signOut(true); }
+        return { ok, status: res.status, data: d, error: ok ? null : (d.error || 'משהו השתבש, נסו שוב') };
     } catch (e) { return { ok: false, status: 0, data: {}, error: navigator.onLine ? 'אין תקשורת עם השרת' : 'אין חיבור לאינטרנט' }; }
 }
 
@@ -37,10 +44,10 @@ async function upload(path, file, fields) {
     fd.append('file', file, file.name);
     try {
         const res = await fetch(API + path, { method: 'POST', body: fd });
-        let data = {};
-        try { data = await res.json(); } catch (e) {}
-        const ok = res.ok && data.success !== false;
-        return { ok, data, error: ok ? null : (data.error || 'הקובץ לא נשלח') };
+        let d = {};
+        try { d = await res.json(); } catch (e) {}
+        const ok = res.ok && d.success !== false;
+        return { ok, data: d, error: ok ? null : (d.error || 'הקובץ לא נשלח') };
     } catch (e) { return { ok: false, data: {}, error: 'אין תקשורת עם השרת' }; }
 }
 
@@ -52,28 +59,32 @@ function toast(msg, tone = '') {
     setTimeout(() => el.remove(), 3800);
 }
 
-// צבע קבוע לכל שם
-function hue(str) { let h = 0; for (const c of String(str || '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-function avatar(name, { color, cls = '' } = {}) {
-    const letter = String(name || '?').trim().charAt(0) || '?';
-    const bg = color || `hsl(${hue(name)} 55% 45%)`;
-    return `<span class="avatar ${cls}" style="background:${esc(bg)}">${esc(letter)}</span>`;
-}
-function parseDate(s) { const d = s ? new Date(String(s).replace(' ', 'T')) : null; return d && !isNaN(d) ? d : null; }
-function hm(s) { const d = parseDate(s); return d ? d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; }
-function shortWhen(s) {
-    const d = parseDate(s); if (!d) return '';
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    return d >= today ? hm(s) : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
-}
-function dayLabel(d) {
-    const t = new Date(); t.setHours(0, 0, 0, 0);
-    const x = new Date(d); x.setHours(0, 0, 0, 0);
-    const diff = Math.round((t - x) / 86400000);
-    return diff === 0 ? 'היום' : diff === 1 ? 'אתמול' : d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
-}
-function fullWhen(s) { const d = parseDate(s); return d ? d.toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
+// ---------- עזרי תצוגה ----------
 
+function hue(str) { let h = 0; for (const c of String(str || '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function avatar(name, { color, cls = '', online = false } = {}) {
+    const letter = String(name || '?').trim().charAt(0) || '?';
+    return `<span class="avatar ${cls}" style="background:${esc(color || `hsl(${hue(name)} 50% 45%)`)}">${esc(letter)}${online ? '<i class="on"></i>' : ''}</span>`;
+}
+function roleTag(role) { const r = ROLE[role]; return r ? `<span class="tag ${r[1]}">${r[0]}</span>` : ''; }
+const parseDate = s => { const d = s ? new Date(String(s).replace(' ', 'T')) : null; return d && !isNaN(d) ? d : null; };
+const hm = s => { const d = parseDate(s); return d ? d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; };
+const fullWhen = s => { const d = parseDate(s); return d ? d.toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; };
+function shortWhen(s) { const d = parseDate(s); if (!d) return ''; const t = new Date(); t.setHours(0, 0, 0, 0); return d >= t ? hm(s) : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }); }
+function dayLabel(d) { const t = new Date(); t.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0); const n = Math.round((t - x) / 86400000); return n === 0 ? 'היום' : n === 1 ? 'אתמול' : d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }); }
+
+// טקסט בטוח: קישורים לחיצים ו-@שם מודגש
+function rich(text) {
+    let h = esc(text).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+    const names = ((S.info && S.info.members) || []).map(m => m.name).filter(Boolean).sort((a, b) => b.length - a.length);
+    for (const n of names) {
+        const e = esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        h = h.replace(new RegExp(`@${e}`, 'g'), m => `<span class="at ${S.info && n === S.info.me.name ? 'at-me' : ''}">${m}</span>`);
+    }
+    return h;
+}
+
+// ---------- קבצים בצ'אט ----------
 // ---------- קבצים בצ'אט ----------
 // הקובץ נטען ישירות מהקישור שהשרת נותן (לא דרך הזיכרון של הדף), כך שגם סינון כמו נטפרי רואה ומעביר אותו כרגיל.
 // לפי ההגדרה במרכז השליטה: קישור קבוע שנבדק מול עוגיית החיבור (כמו גוגל), או קישור חתום ומוגבל בזמן.
@@ -81,7 +92,7 @@ function fullWhen(s) { const d = parseDate(s); return d ? d.toLocaleString('he-I
 // קובץ שהמנהל הגביל (צפייה חד-פעמית / מספר צפיות / תוקף) לא נטען אוטומטית, וכל פתיחה שלו נספרת.
 
 // api: פונקציה שמחזירה את כתובת ה-API, auth: פונקציה שמחזירה את הטוקן לבקשה
-function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user', thumbPath = '/chat/file-thumb' }) {
+function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user', thumbPath = '/chat/file-thumb', linkPath = '/chat/file-link' }) {
     const PDFJS = '/salamon/vendor/pdf.min.js';
     const PDFJS_WORKER = '/salamon/vendor/pdf.worker.min.js';
     const VIDEO_EXT = /\.(mp4|m4v|mov|3gp|mkv|avi|webm)$/i;
@@ -143,7 +154,7 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user', thu
     function linkExpired(u) {
         const s = String(u || '');
         if (!s) return true;
-        const m = /[?&]e=(\d+)/.exec(s) || /\/(?:chat|groups)\/f\/\d+\/[ft]\/(\d+)\//.exec(s);
+        const m = /[?&]e=(\d+)/.exec(s) || /\/(?:chat|groups|gc)\/f\/\d+\/[ft]\/(\d+)\//.exec(s);
         return !!m && Number(m[1]) * 1000 < Date.now() + 60000;
     }
     async function linkFor(id, f) {
@@ -151,7 +162,7 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user', thu
         if (!limited && f.url && !linkExpired(f.url)) return f.url;
         let res;
         try {
-            res = await fetch(`${api()}/chat/file-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...auth(), messageId: Number(id) }) });
+            res = await fetch(`${api()}${linkPath}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...auth(), messageId: Number(id) }) });
         } catch (e) { throw new Error('שגיאת תקשורת מול השרת'); }
         let d = {};
         try { d = await res.json(); } catch (e) {}
@@ -443,118 +454,152 @@ function injectChatFileStyles() {
     document.head.appendChild(css);
 }
 
+
 const F = createChatFiles({
-    api: () => API, auth: () => S.auth, esc, viewer: 'user', thumbPath: '/groups/file-thumb',
+    api: () => API, auth: () => S.auth, esc, viewer: 'user', thumbPath: '/gc/file-thumb', linkPath: '/gc/file-link',
     toast: msg => toast(msg, 'bad'),
     onChange: () => { S.hash = ''; loadMessages(); },
 });
 
-// ---------- כניסה ----------
+// ---------- כניסה, הרשמה, שכחתי סיסמה ----------
 
-function pickAuth() {
-    const hashAs = /(^|[#&])as=admin/.test(location.hash) || new URLSearchParams(location.search).get('as') === 'admin';
-    const admin = getItem('salamonGroupsAdmin', 's') || getItem('adminToken');
-    const user = getItem('userToken');
-    const guest = getItem('salamonGuestToken');
-    if (hashAs && admin) return { adminToken: admin };
-    if (user) return { userToken: user };
-    if (guest) return { guestToken: guest };
-    return {};
-}
-
-function gate(html) {
-    $('#splash').hidden = true;
-    $('#app').hidden = true;
-    $('#gate').hidden = false;
+function showGate(html) {
+    $('#splash').hidden = true; $('#app').hidden = true; $('#gate').hidden = false;
     $('#gate-body').innerHTML = html;
 }
 
-function gateLogin(note = '') {
-    gate(`<h1>קבוצות · עכשיו סלומון</h1>
-        <p>${note ? esc(note) + '<br>' : ''}כדי להיכנס לקבוצות צריך להיות מחובר/ת לאתר, או להצטרף דרך קישור הזמנה.</p>
-        <a class="btn primary block" href="/salamon"><i class="fa-solid fa-right-to-bracket"></i> התחברות לאתר</a>
-        <p class="muted" style="margin-top:14px;">אחרי ההתחברות חזרו לכתובת הזו.</p>`);
+async function inviteHeader() {
+    if (!S.inviteCode) return '';
+    if (!S.invite) { const r = await api('/gc/invite/info', { code: S.inviteCode }); S.invite = r.ok ? r.data : { error: r.error }; }
+    if (S.invite.error) return `<div class="alert bad">${esc(S.invite.error)}</div>`;
+    const g = S.invite.group;
+    return `<div class="gate-group">${avatar(g.name, { color: g.color, cls: 'group' })}<div><b>הוזמנת לקבוצה ${esc(g.name)}</b><div class="muted">${g.members} חברים${g.description ? ' · ' + esc(g.description) : ''}</div></div></div>`;
 }
 
-async function showInvite(code) {
-    const r = await api('/groups/invite/info', { code });
-    if (!r.ok) { gate(`<h1>קישור הזמנה</h1><p>${esc(r.error)}</p><a class="btn block" href="/salamon/groups">לקבוצות שלי</a>`); return; }
-    const d = r.data, g = d.group;
-    const head = `<h1>הוזמנת לקבוצה</h1><div class="gate-group">${avatar(g.name, { color: g.color, cls: 'lg group' })}<div><b>${esc(g.name)}</b><div class="muted">${esc(g.description || '')}</div></div></div>`;
-    const accept = async extra => {
-        const btn = $('#gate-go'); if (btn) btn.disabled = true;
-        const a = await api('/groups/invite/accept', { code, ...extra });
-        if (btn) btn.disabled = false;
-        if (!a.ok) { toast(a.error, 'bad'); return; }
-        if (a.data.guestToken) { setItem('salamonGuestToken', a.data.guestToken); S.auth = { guestToken: a.data.guestToken }; }
-        setItem('salamonPendingInvite', null);
-        history.replaceState(null, '', `/salamon/groups#g=${a.data.groupId}`);
-        if (a.data.status === 'pending') { gate(`${head}<p><i class="fa-solid fa-hourglass-half"></i> הבקשה שלך נשלחה. אחרי שמפקח יאשר אותה, הקבוצה תופיע כאן.</p><a class="btn block" href="/salamon/groups">לקבוצות שלי</a>`); return; }
-        enterApp();
-    };
-    if (S.auth.userToken || S.auth.guestToken) {
-        if (S.auth.userToken && !d.allowUsers) { gate(`${head}<p>הקישור הזה מיועד לאורחים בלבד.</p>`); return; }
-        gate(`${head}<p>${d.approval || (S.auth.guestToken && d.guestApproval) ? 'הבקשה תישלח לאישור מפקח.' : 'לחצו כדי להצטרף לקבוצה.'}</p><button class="btn primary block" id="gate-go">הצטרפות לקבוצה</button>`);
-        $('#gate-go').onclick = () => accept({});
-        return;
-    }
-    if (!d.allowGuests) {
-        setItem('salamonPendingInvite', code);
-        gateLogin('הקבוצה הזו פתוחה רק למשתמשי האתר.');
-        return;
-    }
-    gate(`${head}
-        <form id="guest-form">
-            <div class="field"><label>השם שלך</label><input class="input" id="g-name" required minlength="2" maxlength="40" autocomplete="name"></div>
-            <div class="field"><label>טלפון${d.guestPhoneRequired ? '' : ' (לא חובה)'}</label><input class="input ltr" id="g-phone" inputmode="tel" ${d.guestPhoneRequired ? 'required' : ''} autocomplete="tel"></div>
-            <button class="btn primary block" id="gate-go">${d.guestApproval ? 'שליחת בקשה להצטרפות' : 'הצטרפות כאורח/ת'}</button>
-        </form>
-        ${d.allowUsers ? '<p class="muted" style="margin-top:14px;">יש לך חשבון באתר? <a href="/salamon" id="gate-login">התחברות לאתר</a> ואז חזרו לקישור הזה.</p>' : ''}`);
-    $('#gate-login')?.addEventListener('click', () => setItem('salamonPendingInvite', code));
-    $('#guest-form').addEventListener('submit', e => { e.preventDefault(); accept({ name: $('#g-name').value.trim(), phone: $('#g-phone').value.trim() }); });
+async function showAuth(tab = 'login', note = '') {
+    const c = S.config;
+    const regOpen = c.registration === 'open' || (c.registration === 'invite' && S.inviteCode && S.invite && !S.invite.error);
+    if (tab === 'register' && !regOpen) tab = 'login';
+    const salamonToken = ls.get('userToken');
+    const salamon = c.salamonLogin ? `<div class="divider">או</div>
+        ${salamonToken ? '<button class="btn block salamon-btn" data-act="auth-salamon"><i class="fa-solid fa-right-to-bracket"></i> כניסה עם החשבון שלי בעכשיו סלומון</button>'
+            : '<a class="btn block" href="/salamon" data-act="remember-return"><i class="fa-solid fa-right-to-bracket"></i> יש לי חשבון בעכשיו סלומון</a><p class="muted" style="margin:8px 0 0">התחברו באתר, ואז חזרו לכאן.</p>'}` : '';
+    const form = tab === 'register' ? `<form id="auth-form" data-mode="register">
+            <div class="field"><label>שם מלא (כך יראו אותך בקבוצות)</label><input class="input" name="displayName" required minlength="2" maxlength="40" autocomplete="name"></div>
+            <div class="field"><label>שם משתמש</label><input class="input ltr" name="username" required pattern="[A-Za-z0-9][A-Za-z0-9._]{2,29}" autocomplete="username" placeholder="israel.cohen"><small>אותיות באנגלית, ספרות, נקודה או קו תחתון</small></div>
+            <div class="field"><label>מייל (לשחזור סיסמה, לא חובה)</label><input class="input ltr" name="email" type="email" autocomplete="email"></div>
+            <div class="field"><label>סיסמה</label><input class="input ltr" name="password" type="password" required minlength="8" autocomplete="new-password"><small>לפחות 8 תווים, אותיות וספרות</small></div>
+            <label class="check"><input type="checkbox" name="remember" checked> להישאר מחובר/ת במכשיר הזה</label>
+            <button class="btn primary block">יצירת חשבון</button>
+        </form>` : `<form id="auth-form" data-mode="login">
+            <div class="field"><label>שם משתמש או מייל</label><input class="input ltr" name="login" required autocomplete="username"></div>
+            <div class="field"><label>סיסמה</label><input class="input ltr" name="password" type="password" required autocomplete="current-password"></div>
+            <label class="check"><input type="checkbox" name="remember" checked> להישאר מחובר/ת במכשיר הזה</label>
+            <button class="btn primary block">כניסה</button>
+            <p style="margin:12px 0 0"><button type="button" class="link" data-act="auth-forgot">שכחתי סיסמה</button></p>
+        </form>`;
+    showGate(`<h1>קבוצות · עכשיו סלומון</h1><p>צ'אט קבוצתי לצוותים, מתנדבים וקהילות.</p>
+        ${await inviteHeader()}
+        ${note ? `<div class="alert info">${esc(note)}</div>` : ''}
+        <div class="gate-tabs"><button class="${tab === 'login' ? 'on' : ''}" data-act="auth-tab" data-tab="login">כניסה</button>${regOpen ? `<button class="${tab === 'register' ? 'on' : ''}" data-act="auth-tab" data-tab="register">הרשמה</button>` : ''}</div>
+        <div id="auth-err"></div>${form}${salamon}
+        ${c.registration === 'closed' && tab === 'login' ? '<p class="muted" style="margin-top:14px">חשבונות חדשים נפתחים על ידי ההנהלה.</p>' : ''}`);
+    $('#auth-form').addEventListener('submit', submitAuth);
 }
+
+async function submitAuth(e) {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector('button.primary');
+    const data = Object.fromEntries(new FormData(f).entries());
+    data.remember = !!f.remember.checked;
+    if (f.dataset.mode === 'register' && S.inviteCode) data.inviteCode = S.inviteCode;
+    btn.disabled = true;
+    const r = await api(f.dataset.mode === 'register' ? '/gc/auth/register' : '/gc/auth/login', data);
+    btn.disabled = false;
+    if (!r.ok) { $('#auth-err').innerHTML = `<div class="alert bad">${esc(r.error)}</div>`; return; }
+    signedIn(r.data.token, data.remember);
+}
+
+async function salamonLogin() {
+    const r = await api('/gc/auth/salamon', { userToken: ls.get('userToken'), remember: true });
+    if (!r.ok) { $('#auth-err') ? ($('#auth-err').innerHTML = `<div class="alert bad">${esc(r.error)}</div>`) : toast(r.error, 'bad'); return; }
+    signedIn(r.data.token, true);
+}
+
+function showForgot(step = 1, login = '') {
+    showGate(`<h1>שחזור סיסמה</h1>
+        <p>${step === 1 ? 'נשלח קוד לאיפוס למייל של החשבון.' : 'הזינו את הקוד שקיבלתם במייל ובחרו סיסמה חדשה.'}</p>
+        <div id="auth-err"></div>
+        <form id="forgot-form">
+            ${step === 1 ? '<div class="field"><label>שם משתמש או מייל</label><input class="input ltr" name="login" required></div><button class="btn primary block">שליחת קוד</button>'
+                : `<input type="hidden" name="login" value="${esc(login)}"><div class="field"><label>קוד מהמייל</label><input class="input ltr" name="code" required inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+                   <div class="field"><label>סיסמה חדשה</label><input class="input ltr" name="password" type="password" required minlength="8" autocomplete="new-password"></div><button class="btn primary block">איפוס והתחברות</button>`}
+        </form>
+        <p style="margin-top:14px"><button class="link" data-act="auth-tab" data-tab="login">חזרה לכניסה</button></p>`);
+    $('#forgot-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const d = Object.fromEntries(new FormData(e.target).entries());
+        const r = await api(step === 1 ? '/gc/auth/forgot' : '/gc/auth/reset', d);
+        if (!r.ok) { $('#auth-err').innerHTML = `<div class="alert bad">${esc(r.error)}</div>`; return; }
+        if (step === 1) { toast(r.data.message || 'אם קיים חשבון עם מייל, נשלח קוד', 'good'); showForgot(2, d.login); }
+        else signedIn(r.data.token, false);
+    });
+}
+
+function signedIn(token, remember) {
+    S.auth = { token };
+    (remember ? ls : ss).set('gcToken', token);
+    (remember ? ss : ls).set('gcToken', null);
+    enterApp();
+}
+
+function signOut(expired) {
+    if (S.auth.token && !expired) fetch(API + '/gc/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: S.auth.token }), keepalive: true }).catch(() => {});
+    ls.set('gcToken', null); ss.set('gcToken', null);
+    closeSocket();
+    S.auth = {}; S.gid = null; S.me = null;
+    showAuth('login', expired ? 'החיבור פג תוקף. התחברו שוב.' : '');
+}
+
+// ---------- האפליקציה ----------
 
 async function enterApp() {
-    const r = await api('/groups/me');
-    if (!r.ok) {
-        if (r.status === 401) {
-            if (S.auth.guestToken) setItem('salamonGuestToken', null);
-            gateLogin(S.auth.userToken ? 'החיבור לאתר פג תוקף.' : '');
-            return;
-        }
-        gate(`<h1>קבוצות</h1><p>${esc(r.error)}</p><button class="btn block" onclick="location.reload()">ניסיון נוסף</button>`);
-        return;
+    if (S.auth.token) {
+        const r = await api('/gc/me');
+        if (!r.ok) { if (r.status !== 401) showAuth('login', r.error); return; }
+        S.me = r.data.account;
+    } else S.me = { name: 'צוות עכשיו סלומון', admin: true, color: '#c5221f' };
+    if (S.inviteCode && S.auth.token) {
+        const a = await api('/gc/invite/accept', { code: S.inviteCode });
+        S.inviteCode = null; ls.set('gcInvite', null);
+        history.replaceState(null, '', location.pathname + (a.ok ? `#g=${a.data.groupId}` : ''));
+        if (a.ok) toast(a.data.status === 'pending' ? 'בקשת ההצטרפות נשלחה לאישור' : 'הצטרפת לקבוצה', 'good');
+        else toast(a.error, 'bad');
     }
-    S.me = r.data.me;
-    S.groups = r.data.groups;
-    S.discover = r.data.discover || [];
-    $('#splash').hidden = true;
-    $('#gate').hidden = true;
-    $('#app').hidden = false;
+    $('#splash').hidden = true; $('#gate').hidden = true; $('#app').hidden = false;
     renderMe();
-    renderList();
+    await refreshList();
     const m = /g=(\d+)/.exec(location.hash);
-    if (m && (S.groups.some(g => String(g.id) === m[1]) || S.me.type === 'admin')) openGroup(Number(m[1]));
-    else if (!S.gid && S.groups.length && window.matchMedia('(min-width: 901px)').matches) openGroup(S.groups.find(g => g.status === 'active')?.id);
+    if (m) openGroup(Number(m[1]));
+    else if (S.groups.length && matchMedia('(min-width: 901px)').matches) { const g = S.groups.find(x => x.status === 'active'); if (g) openGroup(g.id); }
     if (!S.timers) {
         S.timers = true;
-        setInterval(() => { if (!document.hidden) refreshList(); }, 10000);
-        setInterval(() => { if (S.gid && !document.hidden) loadMessages(); }, 3000);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden && S.gid) loadMessages(); });
+        setInterval(() => { if (!document.hidden) refreshList(); }, 15000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && S.gid) { loadMessages(); ensureSocket(); } });
+        window.addEventListener('online', () => { if (S.gid) { S.wsFails = 0; ensureSocket(); loadMessages(); } });
     }
 }
 
 function renderMe() {
     const m = S.me;
-    const sub = m.type === 'admin' ? 'מנהל ראשי' : m.type === 'guest' ? 'אורח/ת' : m.master ? 'התחברות מאסטר' : 'משתמש/ת באתר';
-    $('#me').innerHTML = `${avatar(m.name, { color: m.type === 'admin' ? '#c5221f' : undefined })}<div style="min-width:0"><b>${esc(m.name)}</b><small>${esc(sub)}</small></div>`;
+    $('#me').innerHTML = `${avatar(m.name, { color: m.color })}<span style="min-width:0"><b>${esc(m.name)}</b><small>${m.admin ? 'מנהל ראשי' : m.username ? `<bdi>@${esc(m.username)}</bdi>` : 'הפרופיל שלי'}</small></span>`;
 }
 
 async function refreshList() {
-    const r = await api('/groups/me');
+    const r = await api('/gc/groups');
     if (!r.ok) return;
-    S.groups = r.data.groups;
-    S.discover = r.data.discover || [];
+    S.groups = r.data.groups; S.discover = r.data.discover || []; S.canCreate = r.data.canCreate;
+    $('#btn-create').hidden = !S.canCreate;
     renderList();
 }
 
@@ -562,15 +607,15 @@ function renderList() {
     const q = S.search.toLowerCase();
     const match = g => !q || String(g.name).toLowerCase().includes(q);
     const mine = S.groups.filter(match);
-    let html = mine.length ? '' : `<div class="empty">${S.groups.length ? 'לא נמצאו קבוצות' : 'עדיין אין לך קבוצות'}</div>`;
+    let html = mine.length ? '' : `<div class="empty">${S.groups.length ? 'לא נמצאו קבוצות' : 'עדיין אין לך קבוצות.<br>אפשר להצטרף מקישור הזמנה' + (S.discover.length ? ' או מהרשימה למטה' : '') + '.'}</div>`;
     for (const g of mine) {
-        const tag = g.status === 'pending' ? '<span class="tag warn">ממתין לאישור</span>' : g.status === 'banned' ? '<span class="tag bad">חסום</span>' : g.announce ? '<i class="fa-solid fa-bullhorn" style="font-size:.75rem;color:var(--text-3)" title="ערוץ הודעות"></i>' : '';
-        const closed = g.hours && !g.hours.open ? '<i class="fa-solid fa-moon" style="font-size:.75rem;color:var(--text-3)" title="מחוץ לשעות הפעילות"></i>' : '';
+        const tag = g.status === 'pending' ? '<span class="tag warn">ממתין לאישור</span>' : g.status === 'banned' ? '<span class="tag bad">חסום</span>' : '';
+        const icons = `${g.announce ? '<i class="fa-solid fa-bullhorn" style="font-size:.72rem;color:var(--text-3)" title="ערוץ הודעות"></i>' : ''}${g.hours && !g.hours.open ? '<i class="fa-solid fa-moon" style="font-size:.72rem;color:var(--text-3)" title="מחוץ לשעות הפעילות"></i>' : ''}${g.muted ? '<i class="fa-solid fa-bell-slash" style="font-size:.72rem;color:var(--text-3)" title="התראות מושתקות"></i>' : ''}`;
         const last = g.last ? `${g.last.sender ? esc(g.last.sender) + ': ' : ''}${esc(g.last.text)}` : esc(g.description || '');
         html += `<button class="gl-item ${S.gid === g.id ? 'on' : ''} ${g.unread ? 'unread' : ''}" data-act="open" data-id="${g.id}">
             ${avatar(g.name, { color: g.color, cls: 'group' })}
-            <span class="gl-text"><b>${esc(g.name)} ${tag}${closed}</b><small>${last}</small></span>
-            <span class="gl-meta">${g.last ? esc(shortWhen(g.last.at)) : ''}${g.unread ? `<span class="badge-n">${g.unread > 99 ? '99+' : g.unread}</span>` : ''}</span>
+            <span class="gl-text"><b>${esc(g.name)} ${tag}${icons}</b><small>${last}</small></span>
+            <span class="gl-meta">${g.last ? esc(shortWhen(g.last.at)) : ''}${g.unread ? `<span class="badge-n ${g.mention ? 'at' : g.muted ? 'quiet' : ''}">${g.mention ? '@' : ''}${g.unread > 99 ? '99+' : g.unread}</span>` : ''}</span>
         </button>`;
     }
     const disc = S.discover.filter(match);
@@ -580,7 +625,8 @@ function renderList() {
             <button class="btn sm ${g.join === 'open' ? 'primary' : ''}" data-act="join" data-id="${g.id}">${g.join === 'open' ? 'הצטרפות' : 'בקשה'}</button></div>`;
     }
     $('#group-list').innerHTML = html;
-    document.title = `${S.groups.reduce((n, g) => n + (g.unread || 0), 0) ? '(' + S.groups.reduce((n, g) => n + (g.unread || 0), 0) + ') ' : ''}קבוצות · עכשיו סלומון`;
+    const total = S.groups.reduce((n, g) => n + (g.muted ? 0 : g.unread || 0), 0);
+    document.title = `${total ? `(${total}) ` : ''}קבוצות · עכשיו סלומון`;
 }
 
 // ---------- חדר ----------
@@ -590,86 +636,101 @@ async function openGroup(id) {
     const changed = S.gid !== id;
     S.gid = id;
     if (changed) {
-        S.messages = []; S.hash = ''; S.hasMore = false; S.replyTo = null; S.editId = null; setAttach(null); bars();
+        S.messages = []; S.hash = ''; S.hasMore = false; S.replyTo = null; S.editId = null; S.unreadBelow = 0; S.typingPeople = {}; setAttach(null); bars();
         $('#msgs').innerHTML = '<div class="empty"><i class="fa-solid fa-circle-notch spin"></i></div>';
+        closeSocket();
     }
-    history.replaceState(null, '', `#g=${id}${S.auth.adminToken ? '&as=admin' : ''}`);
-    $('#app').classList.add('in-room');
-    $('#empty-main').hidden = true;
-    $('#room').hidden = false;
+    history.replaceState(null, '', `#g=${id}`);
+    $('#app').classList.add('in-room'); $('#empty-main').hidden = true; $('#room').hidden = false;
     renderList();
-    const r = await api('/groups/open', { groupId: id });
+    const r = await api('/gc/group/open', { groupId: id });
     if (S.gid !== id) return;
     if (!r.ok) {
         S.info = null;
-        $('#room-name').textContent = (S.groups.find(g => g.id === id) || {}).name || '';
-        $('#room-sub').textContent = '';
+        $('#room-name').textContent = (S.groups.find(g => g.id === id) || {}).name || ''; $('#room-sub').textContent = '';
+        $('#room-avatar').innerHTML = '';
         $('#msgs').innerHTML = `<div class="empty"><i class="fa-solid fa-lock" style="font-size:2rem;opacity:.5"></i><p>${esc(r.error)}</p></div>`;
-        $('#composer').hidden = true; $('#notice').hidden = true;
-        ['btn-pinned', 'btn-members', 'btn-mod'].forEach(b => { $('#' + b).hidden = true; });
+        $('#composer').hidden = true; $('#notice').hidden = true; $('#typing').textContent = '';
+        ['btn-pinned', 'btn-members', 'btn-manage'].forEach(b => { $('#' + b).hidden = true; });
         return;
     }
     S.info = r.data;
-    renderRoomHead();
-    if (S.panel) renderPanel();
-    await loadMessages({ bottom: true });
-    if (window.matchMedia('(min-width: 901px)').matches) $('#input').focus();
+    S.lastRead = r.data.me.lastRead || 0;
+    renderHead();
+    if (S.panel && S.panel !== 'account') renderPanel();
+    await loadMessages({ first: true });
+    ensureSocket();
+    if (matchMedia('(min-width: 901px)').matches) $('#input').focus();
 }
 
-function renderRoomHead() {
+async function reloadInfo() {
+    if (!S.gid) return;
+    const r = await api('/gc/group/open', { groupId: S.gid });
+    if (!r.ok) { openGroup(S.gid); return; }
+    S.info = r.data; renderHead();
+    if (S.panel && S.panel !== 'account' && S.panel !== 'search') renderPanel();
+}
+
+function renderHead() {
     const d = S.info, g = d.group, p = d.me.perms;
     $('#room-avatar').innerHTML = avatar(g.name, { color: g.color, cls: 'group' });
     $('#room-name').textContent = g.name;
     const online = d.members.filter(m => m.online).length;
     $('#room-sub').textContent = `${d.memberCount} חברים${online ? ` · ${online} מחוברים` : ''}${g.announce ? ' · ערוץ הודעות' : ''}`;
     $('#btn-pinned').hidden = false;
-    $('#pinned-count').hidden = !d.pinned.length;
-    $('#pinned-count').textContent = d.pinned.length;
+    $('#pinned-count').hidden = !d.pinned.length; $('#pinned-count').textContent = d.pinned.length;
     $('#btn-members').hidden = !p.seeMembers;
-    $('#btn-mod').hidden = !p.moderator;
-    $('#pending-count').hidden = !d.pendingCount;
-    $('#pending-count').textContent = d.pendingCount;
-    $('#btn-leave').hidden = d.me.role === 'admin';
-    $('#btn-attach').hidden = !p.files;
-    $('#composer').hidden = false;
+    $('#btn-manage').hidden = !(p.moderator || p.manage || p.invite);
+    $('#pending-count').hidden = !d.pendingCount; $('#pending-count').textContent = d.pendingCount;
     $('#input').maxLength = g.maxMessageLength || 2000;
 }
 
-async function loadMessages({ bottom = false } = {}) {
+let loadQueued = false;
+async function loadMessages({ first = false } = {}) {
     const id = S.gid;
-    if (!id || S.fetching || !S.info) return;
+    if (!id || !S.info) return;
+    if (S.fetching) { loadQueued = true; return; }
     S.fetching = true;
-    const r = await api('/groups/messages', { groupId: id });
+    const r = await api('/gc/messages', { groupId: id });
     S.fetching = false;
     if (S.gid !== id) return;
-    if (!r.ok) { if (r.status === 403) { S.info = null; openGroup(id); } return; }
+    if (!r.ok) { if (r.status === 403) openGroup(id); return; }
     const msgs = r.data.messages;
     S.perms = r.data.perms;
     renderNotice();
-    const typing = r.data.typing || [];
-    $('#typing').hidden = !typing.length;
-    $('#typing').textContent = typing.length ? `${typing.slice(0, 3).join(', ')}${typing.length > 3 ? ' ועוד' : ''} ${typing.length > 1 ? 'מקלידים' : 'מקליד/ה'}…` : '';
+    if (!S.ws || S.ws.readyState !== 1) setTyping(r.data.typing || []);
     const oldest = msgs.length ? msgs[0].id : Infinity;
     const merged = S.messages.filter(m => m.id < oldest).concat(msgs);
     const hash = JSON.stringify(merged);
     if (hash !== S.hash) {
-        const fresh = S.messages.length && msgs.length && msgs[msgs.length - 1].id > (S.messages[S.messages.length - 1] || {}).id;
-        S.hash = hash;
-        S.messages = merged;
+        const prevLast = (S.messages[S.messages.length - 1] || {}).id || 0;
+        const fresh = msgs.filter(m => m.id > prevLast && !m.mine && m.kind === 'msg').length;
+        S.hash = hash; S.messages = merged;
         if (merged.length === msgs.length) S.hasMore = r.data.hasMore;
-        renderMessages({ bottom: bottom || (fresh && msgs[msgs.length - 1].mine) });
+        const box = $('#msgs');
+        const away = box.scrollHeight - box.scrollTop - box.clientHeight > 160;
+        if (!first && away && fresh) S.unreadBelow += fresh;
+        renderMessages({ first, bottom: !first && msgs.length && msgs[msgs.length - 1].mine && msgs[msgs.length - 1].id > prevLast });
     }
-    const last = msgs[msgs.length - 1];
-    const g = S.groups.find(x => x.id === id);
-    if (last && !document.hidden && g && g.unread) { g.unread = 0; renderList(); }
-    if (last && !document.hidden && S.lastRead !== last.id) { S.lastRead = last.id; api('/groups/read', { groupId: id, lastId: last.id }); }
+    markRead();
+    if (loadQueued) { loadQueued = false; loadMessages(); }
+}
+
+function markRead() {
+    const last = S.messages[S.messages.length - 1];
+    if (!last || document.hidden) return;
+    const box = $('#msgs');
+    if (box.scrollHeight - box.scrollTop - box.clientHeight > 160) return;
+    const g = S.groups.find(x => x.id === S.gid);
+    if (g && g.unread) { g.unread = 0; g.mention = false; renderList(); }
+    if (S.sentRead !== last.id) { S.sentRead = last.id; api('/gc/read', { groupId: S.gid, lastId: last.id }); }
 }
 
 async function loadOlder() {
     if (S.loadingOlder || !S.messages.length) return;
     S.loadingOlder = true;
     renderMessages({ keep: true });
-    const r = await api('/groups/messages', { groupId: S.gid, beforeId: S.messages[0].id });
+    const r = await api('/gc/messages', { groupId: S.gid, beforeId: S.messages[0].id });
     S.loadingOlder = false;
     if (r.ok) { S.messages = r.data.messages.concat(S.messages); S.hasMore = r.data.hasMore; S.hash = JSON.stringify(S.messages); }
     renderMessages({ keep: true });
@@ -684,77 +745,156 @@ function renderNotice() {
         else if (d && d.group.announce) note = '<i class="fa-solid fa-bullhorn"></i> רק המפקחים כותבים בקבוצה הזו';
         else note = '<i class="fa-solid fa-lock"></i> אין לך הרשאה לכתוב בקבוצה הזו';
     }
-    $('#notice').hidden = !note;
-    $('#notice').innerHTML = note;
+    $('#notice').hidden = !note; $('#notice').innerHTML = note;
     $('#composer').hidden = !p.post;
     $('#btn-attach').hidden = !p.files;
 }
 
-function senderTag(m) {
-    if (m.senderRole === 'admin') return ROLE_TAG.admin;
-    if (m.senderRole === 'moderator') return ROLE_TAG.moderator;
-    if (String(m.senderKey).startsWith('g:')) return '<span class="tag guest">אורח</span>';
-    return '';
-}
+function senderTag(m) { return m.senderRole === 'admin' ? roleTag('admin') : m.senderRole === 'owner' ? roleTag('owner') : m.senderRole === 'moderator' ? roleTag('moderator') : ''; }
+function memberColor(key) { const m = S.info && S.info.members.find(x => x.key === key); return m && m.color; }
 
-function renderMessages({ bottom = false, keep = false } = {}) {
+function renderMessages({ first = false, bottom = false, keep = false } = {}) {
     const box = $('#msgs');
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     const ph = box.scrollHeight, pt = box.scrollTop;
-    const d = S.info;
+    const d = S.info, p = d ? d.me.perms : {};
+    const myName = d ? d.me.name : '';
     let html = S.hasMore ? `<button class="btn sm older" data-act="older">${S.loadingOlder ? '<i class="fa-solid fa-circle-notch spin"></i>' : 'הודעות קודמות'}</button>` : '';
     if (!S.hasMore && d && d.group.welcome) html += `<div class="welcome">${rich(d.group.welcome)}</div>`;
-    let lastDay = '', prev = null;
-    const p = S.info ? S.info.me.perms : {};
+    let lastDay = '', prev = null, unreadShown = false;
     for (const m of S.messages) {
         const dt = parseDate(m.at);
         const day = dt ? dt.toDateString() : lastDay;
         if (day !== lastDay) { lastDay = day; prev = null; html += `<div class="day">${esc(dt ? dayLabel(dt) : '')}</div>`; }
+        if (!unreadShown && S.lastRead && m.id > S.lastRead && !m.mine && m.kind === 'msg') { unreadShown = true; html += '<div class="unread-line" id="unread-line">הודעות חדשות</div>'; prev = null; }
         if (m.kind === 'system') { html += `<div class="sys">${esc(m.text)}</div>`; prev = null; continue; }
-        const first = !prev || prev.senderKey !== m.senderKey || (parseDate(m.at) - parseDate(prev.at)) > 5 * 60000;
+        const firstOf = !prev || prev.senderKey !== m.senderKey || (parseDate(m.at) - parseDate(prev.at)) > 5 * 60000;
         prev = m;
         const quote = m.replyTo && !m.deleted ? `<span class="quote" data-act="jump" data-id="${m.replyTo.id}"><b>${esc(m.replyTo.sender || '')}</b>${esc(m.replyTo.text)}</span>` : '';
-        const body = m.deleted ? `<div class="m-text">${m.deletedBy === 'mod' ? '🚫 ההודעה נמחקה על ידי מפקח' : '🚫 ההודעה נמחקה'}</div>`
-            : `${quote}${m.file ? F.html(m.file, m.id) : ''}${m.text ? `<div class="m-text">${rich(m.text)}</div>` : ''}`;
-        const foot = [m.edited ? 'נערך' : '', m.pinned ? '<i class="fa-solid fa-thumbtack"></i> מוצמד' : '', m.mine && m.readBy > 0 && !m.deleted ? `<i class="fa-solid fa-check-double"></i> נקרא ע״י ${m.readBy}` : ''].filter(Boolean).join(' · ');
-        const acts = m.deleted ? '' : `<div class="m-actions">
-            ${p.reply && p.post ? `<button data-act="reply" data-id="${m.id}" title="תגובה"><i class="fa-solid fa-reply"></i></button>` : ''}
-            ${m.canEdit ? `<button data-act="edit" data-id="${m.id}" title="עריכה"><i class="fa-solid fa-pen"></i></button>` : ''}
-            ${p.pin ? `<button data-act="pin" data-id="${m.id}" title="${m.pinned ? 'ביטול הצמדה' : 'הצמדה'}"><i class="fa-solid fa-thumbtack"></i></button>` : ''}
-            ${m.text ? `<button data-act="copy" data-id="${m.id}" title="העתקה"><i class="fa-regular fa-copy"></i></button>` : ''}
-            ${m.canDelete ? `<button class="danger" data-act="delete" data-id="${m.id}" title="מחיקה"><i class="fa-solid fa-trash-can"></i></button>` : ''}
-        </div>`;
-        html += `<div class="m ${first ? 'first' : ''} ${m.mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.pinned ? 'pinned' : ''}" data-id="${m.id}">
-            <div class="m-av">${first ? avatar(m.sender, { cls: 'sm', color: m.senderRole === 'admin' ? '#c5221f' : undefined }) : ''}</div>
+        let body;
+        if (m.deleted) {
+            body = `<div class="m-text">${m.deletedBy === 'mod' ? '🚫 ההודעה נמחקה על ידי מפקח' : '🚫 ההודעה נמחקה'}</div>`;
+            if (m.deletedText !== undefined && (m.deletedText || m.deletedFile)) body += `<details class="m-deleted"><summary>הצגת התוכן שנמחק (רק למפקחים)</summary><div>${esc(m.deletedText || '')}${m.deletedFile ? `\n📎 ${esc(m.deletedFile)}` : ''}</div>${m.canRestore ? `<button class="btn sm" style="margin-top:6px" data-act="restore" data-id="${m.id}"><i class="fa-solid fa-rotate-left"></i> שחזור</button>` : ''}</details>`;
+        } else body = `${quote}${m.file ? F.html(m.file, m.id) : ''}${m.text ? `<div class="m-text">${rich(m.text)}</div>` : ''}`;
+        const reacts = !m.deleted && m.reactions && m.reactions.length ? `<div class="reacts">${m.reactions.map(r => `<button class="react ${r.mine ? 'mine' : ''}" data-act="react" data-id="${m.id}" data-e="${esc(r.emoji)}" ${p.react ? '' : 'disabled'}>${esc(r.emoji)}<small>${r.count}</small></button>`).join('')}</div>` : '';
+        const foot = [
+            m.edited ? (m.canSeeHistory ? `<button data-act="history" data-id="${m.id}" title="מה שונה">נערך${m.editCount > 1 ? ` ${m.editCount} פעמים` : ''}</button>` : 'נערך') : '',
+            m.pinned ? '<span><i class="fa-solid fa-thumbtack"></i> מוצמד</span>' : '',
+            m.mine && m.readBy !== undefined && !m.deleted ? `<button data-act="seen" data-id="${m.id}"><i class="fa-solid fa-check-double" ${m.readBy ? 'style="color:#1a73e8"' : ''}></i> ${m.readBy ? `נקרא ע״י ${m.readBy}` : 'נשלח'}</button>` : '',
+        ].filter(Boolean).join('');
+        const mention = !m.mine && myName && m.text && m.text.includes('@' + myName);
+        html += `<div class="m ${firstOf ? 'first' : ''} ${m.mine ? 'mine' : ''} ${m.deleted ? 'deleted' : ''} ${m.pinned ? 'pinned' : ''} ${mention ? 'mentioned' : ''}" data-id="${m.id}">
+            <div class="m-av">${firstOf ? avatar(m.sender, { cls: 'sm', color: m.senderRole === 'admin' ? '#c5221f' : memberColor(m.senderKey) }) : ''}</div>
             <div class="m-body">
-                ${first ? `<div class="m-head"><span class="m-name" style="color:hsl(${hue(m.sender)} 55% 38%)">${esc(m.sender)}</span>${senderTag(m)}<span class="m-time">${esc(hm(m.at))}</span></div>` : ''}
-                ${body}
-                ${foot || (!first ? '' : '') ? `<div class="m-foot">${foot}</div>` : ''}
+                ${firstOf ? `<div class="m-head"><span class="m-name" style="color:${esc(memberColor(m.senderKey) || `hsl(${hue(m.sender)} 50% 38%)`)}">${esc(m.sender)}</span>${senderTag(m)}<span class="m-time" title="${esc(fullWhen(m.at))}">${esc(hm(m.at))}</span></div>` : ''}
+                ${body}${reacts}${foot ? `<div class="m-foot">${foot}</div>` : ''}
             </div>
-            ${acts}
+            ${m.deleted ? '' : `<div class="m-actions">
+                ${p.react && d.group.reactions.length ? `<button data-act="react-pick" data-id="${m.id}" title="תגובה"><i class="fa-regular fa-face-smile"></i></button>` : ''}
+                ${p.reply && p.post ? `<button data-act="reply" data-id="${m.id}" title="ציטוט ותשובה"><i class="fa-solid fa-reply"></i></button>` : ''}
+                <button data-act="msg-menu" data-id="${m.id}" title="עוד"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+            </div>`}
         </div>`;
     }
     if (!S.messages.length) html += '<div class="empty">אין עדיין הודעות</div>';
     box.innerHTML = html;
     F.hydrate(box);
+    const line = $('#unread-line');
     if (keep) box.scrollTop = box.scrollHeight - ph + pt;
-    else if (bottom || atBottom) box.scrollTop = box.scrollHeight;
+    else if (first && line) line.scrollIntoView({ block: 'center' });
+    else if (first || bottom || atBottom) box.scrollTop = box.scrollHeight;
     else box.scrollTop = pt;
-    $('#fab').classList.toggle('on', box.scrollHeight - box.scrollTop - box.clientHeight > 200);
+    updateFab();
+}
+
+function updateFab() {
+    const b = $('#msgs');
+    const away = b.scrollHeight - b.scrollTop - b.clientHeight > 200;
+    if (!away) S.unreadBelow = 0;
+    $('#fab').classList.toggle('on', away);
+    $('#fab-count').hidden = !S.unreadBelow; $('#fab-count').textContent = S.unreadBelow;
 }
 
 function jump(id) {
     const el = $(`#msgs .m[data-id="${CSS.escape(String(id))}"]`);
-    if (!el) { toast('ההודעה המקורית לא מוצגת'); return; }
+    if (!el) { toast('ההודעה לא מוצגת כרגע. טענו הודעות קודמות.'); return; }
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+function setTyping(names) {
+    const list = names.filter(n => n && n !== (S.info && S.info.me.name));
+    $('#typing').textContent = list.length ? `${list.slice(0, 3).join(', ')}${list.length > 3 ? ' ועוד' : ''} ${list.length > 1 ? 'מקלידים' : 'מקליד/ה'}…` : '';
+}
+
+// ---------- זמן אמת ----------
+
+async function ensureSocket() {
+    const gid = S.gid;
+    if (!gid || !S.info || document.hidden) return;
+    if (S.ws && S.wsGroup === gid && S.ws.readyState <= 1) return;
+    if (Date.now() < S.wsBlockedUntil || !('WebSocket' in window)) return schedulePoll();
+    closeSocket();
+    const r = await api('/gc/ticket', { groupId: gid });
+    if (!r.ok || S.gid !== gid) return schedulePoll();
+    let ws;
+    try { ws = new WebSocket(r.data.url); } catch (e) { return socketFailed(); }
+    S.ws = ws; S.wsGroup = gid;
+    const opened = setTimeout(() => { if (ws.readyState !== 1) { try { ws.close(); } catch (e) {} } }, 8000);
+    ws.onopen = () => { clearTimeout(opened); S.wsFails = 0; setConn('live'); schedulePoll(); S.ping = setInterval(() => { try { ws.send('ping'); } catch (e) {} }, 30000); loadMessages(); };
+    ws.onmessage = e => onEvent(e.data);
+    ws.onclose = () => { clearTimeout(opened); clearInterval(S.ping); if (S.ws === ws) { S.ws = null; socketFailed(); } };
+}
+
+function socketFailed() {
+    S.wsFails++;
+    // אחרי כמה ניסיונות כושלים (סינון שחוסם חיבורים פתוחים) - בדיקה כל כמה שניות, וניסיון חוזר מאוחר יותר
+    if (S.wsFails >= 3) S.wsBlockedUntil = Date.now() + 5 * 60000;
+    setConn('poll');
+    schedulePoll();
+    if (S.wsFails < 3) setTimeout(ensureSocket, 1500 * S.wsFails);
+}
+
+function closeSocket() {
+    if (S.ws) { const w = S.ws; S.ws = null; try { w.close(); } catch (e) {} }
+    clearInterval(S.ping);
+}
+
+function schedulePoll() {
+    clearTimeout(S.pollTimer);
+    const live = S.ws && S.ws.readyState === 1;
+    S.pollTimer = setTimeout(() => { if (S.gid && !document.hidden) loadMessages(); schedulePoll(); }, live ? 25000 : 3000);
+}
+
+function setConn(state) {
+    const el = $('#conn');
+    el.hidden = false;
+    el.innerHTML = state === 'live' ? '<i class="fa-solid fa-circle" style="color:#34a853"></i> מחובר בזמן אמת' : '<i class="fa-solid fa-circle" style="color:#f9ab00"></i> מתעדכן כל כמה שניות';
+}
+
+let evTimer = null;
+function onEvent(raw) {
+    if (raw === 'pong') return;
+    let e; try { e = JSON.parse(raw); } catch (x) { return; }
+    if (e.t === 'typing') {
+        if (e.key === (S.info && S.info.me.key)) return;
+        if (e.on) S.typingPeople[e.name] = Date.now(); else delete S.typingPeople[e.name];
+        clearTimeout(S.typingClear);
+        const tick = () => { const now = Date.now(); for (const [n, t] of Object.entries(S.typingPeople)) if (now - t > 7000) delete S.typingPeople[n]; setTyping(Object.keys(S.typingPeople)); if (Object.keys(S.typingPeople).length) S.typingClear = setTimeout(tick, 1500); };
+        tick();
+        return;
+    }
+    if (e.t === 'msg') S.typingPeople = {}, setTyping([]);
+    if (['members', 'meta', 'pin'].includes(e.t)) reloadInfo();
+    clearTimeout(evTimer);
+    evTimer = setTimeout(() => { loadMessages(); if (e.t === 'msg') refreshList(); }, 120);
 }
 
 // ---------- כתיבה ----------
 
 function bars() {
     $('#replybar').hidden = !S.replyTo;
-    if (S.replyTo) { $('#rb-who').textContent = `תגובה ל${S.replyTo.sender}`; $('#rb-text').textContent = S.replyTo.text; }
+    if (S.replyTo) { $('#rb-who').textContent = `תשובה ל${S.replyTo.sender}`; $('#rb-text').textContent = S.replyTo.text; }
     $('#editbar').hidden = !S.editId;
     if (S.editId) { const m = S.messages.find(x => x.id === S.editId); $('#eb-text').textContent = m ? m.text : ''; }
     sendState();
@@ -764,7 +904,7 @@ function grow() { const i = $('#input'); i.style.height = 'auto'; i.style.height
 
 function setAttach(file) {
     const max = ((S.info && S.info.group.maxFileMb) || 20) * 1024 * 1024;
-    if (file && file.size > max) { toast(`הקובץ גדול מדי (עד ${max / 1024 / 1024}MB בקבוצה הזו)`, 'bad'); file = null; }
+    if (file && file.size > max) { toast(`הקובץ גדול מדי (עד ${max / 1048576}MB בקבוצה הזו)`, 'bad'); file = null; }
     S.attach = file || null;
     $('#attachbar').hidden = !S.attach;
     $('#file').value = '';
@@ -783,219 +923,330 @@ async function send() {
     if (!text && !S.attach) return;
     const btn = $('#send');
     btn.disabled = true;
-    const sentFile = S.attach;
+    const file = S.attach, editId = S.editId, replyTo = S.replyTo;
     let r;
-    if (S.editId) r = await api('/groups/edit', { messageId: S.editId, text });
-    else if (S.attach) r = await upload('/groups/send-file', S.attach, { groupId: S.gid, text, replyTo: S.replyTo ? S.replyTo.id : undefined, ...(await F.prepare(S.attach)) });
-    else r = await api('/groups/send', { groupId: S.gid, text, replyTo: S.replyTo ? S.replyTo.id : undefined });
+    if (editId) r = await api('/gc/edit', { messageId: editId, text });
+    else if (file) r = await upload('/gc/send-file', file, { groupId: S.gid, text, replyTo: replyTo ? replyTo.id : undefined, ...(await F.prepare(file)) });
+    else r = await api('/gc/send', { groupId: S.gid, text, replyTo: replyTo ? replyTo.id : undefined });
     btn.disabled = false;
     if (!r.ok) { toast(r.error, 'bad'); sendState(); return; }
-    // מנקים רק את מה שנשלח, אם בינתיים התחילו לכתוב הודעה חדשה או צירפו קובץ אחר
     if (input.value.trim() === text) { input.value = ''; grow(); }
-    if (S.attach === sentFile) setAttach(null);
-    S.replyTo = null; S.editId = null; bars();
+    if (S.attach === file) setAttach(null);
+    if (S.editId === editId) S.editId = null;
+    if (S.replyTo === replyTo) S.replyTo = null;
+    bars();
     S.typingAt = 0;
+    api('/gc/typing', { groupId: S.gid, typing: false });
     S.fetching = false;
-    await loadMessages({ bottom: true });
+    await loadMessages();
+    const b = $('#msgs'); b.scrollTop = b.scrollHeight;
 }
 
 function typing() {
     if (Date.now() - S.typingAt < 3500 || !S.gid) return;
     S.typingAt = Date.now();
-    api('/groups/typing', { groupId: S.gid });
+    api('/gc/typing', { groupId: S.gid });
+}
+
+// השלמת @שם מתוך רשימת החברים
+function mentionState() {
+    const i = $('#input'), pos = i.selectionStart, before = i.value.slice(0, pos);
+    const m = /(^|\s)@([^\s@]{0,20})$/.exec(before);
+    const box = $('#mentions');
+    if (!m || !S.info || !S.info.members.length) { box.hidden = true; return; }
+    const q = m[2].toLowerCase();
+    const list = S.info.members.filter(x => x.key !== S.info.me.key && (x.name.toLowerCase().includes(q) || (x.username || '').includes(q))).slice(0, 8);
+    if (!list.length) { box.hidden = true; return; }
+    S.mentionAt = pos - m[2].length - 1;
+    box.innerHTML = list.map((x, k) => `<button type="button" class="${k === 0 ? 'on' : ''}" data-act="mention" data-name="${esc(x.name)}">${avatar(x.name, { cls: 'sm', color: x.color })}<span><b>${esc(x.name)}</b>${x.username ? `<small class="muted ltr"> @${esc(x.username)}</small>` : ''}</span></button>`).join('');
+    box.hidden = false;
+}
+function insertMention(name) {
+    const i = $('#input');
+    i.setRangeText(`@${name} `, S.mentionAt, i.selectionStart, 'end');
+    $('#mentions').hidden = true; i.focus(); sendState();
+}
+
+// ---------- תפריט הודעה ----------
+
+function popMenu(anchor, html) {
+    const pop = $('#menu-pop');
+    pop.innerHTML = html; pop.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.bottom + 4)) + 'px';
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+}
+function closeMenu() { $('#menu-pop').hidden = true; }
+
+function msgMenu(el) {
+    const m = S.messages.find(x => String(x.id) === el.dataset.id);
+    if (!m) return;
+    const p = S.info.me.perms, g = S.info.group;
+    popMenu(el, `
+        ${p.react && g.reactions.length ? `<div class="react-row">${g.reactions.map(e => `<button data-act="react" data-id="${m.id}" data-e="${e}">${e}</button>`).join('')}</div>` : ''}
+        ${p.reply && p.post ? `<button data-act="reply" data-id="${m.id}"><i class="fa-solid fa-reply"></i> ציטוט ותשובה</button>` : ''}
+        ${m.text ? `<button data-act="copy" data-id="${m.id}"><i class="fa-regular fa-copy"></i> העתקת הטקסט</button>` : ''}
+        ${m.canEdit ? `<button data-act="edit" data-id="${m.id}"><i class="fa-solid fa-pen"></i> עריכה</button>` : ''}
+        ${m.canSeeHistory ? `<button data-act="history" data-id="${m.id}"><i class="fa-solid fa-clock-rotate-left"></i> מה שונה (היסטוריית עריכות)</button>` : ''}
+        ${m.mine && m.readBy !== undefined ? `<button data-act="seen" data-id="${m.id}"><i class="fa-solid fa-check-double"></i> מי קרא</button>` : ''}
+        ${p.pin ? `<button data-act="pin" data-id="${m.id}"><i class="fa-solid fa-thumbtack"></i> ${m.pinned ? 'ביטול הצמדה' : 'הצמדה לראש הקבוצה'}</button>` : ''}
+        <button data-act="delete-me" data-id="${m.id}"><i class="fa-regular fa-eye-slash"></i> מחיקה אצלי בלבד</button>
+        ${m.canDelete ? `<button class="danger" data-act="delete-all" data-id="${m.id}"><i class="fa-solid fa-trash-can"></i> מחיקה לכולם</button>` : ''}`);
+}
+
+function reactPick(el) {
+    const g = S.info.group;
+    popMenu(el, `<div class="react-row" style="border:none;margin:0">${g.reactions.map(e => `<button data-act="react" data-id="${el.dataset.id}" data-e="${e}">${e}</button>`).join('')}</div>`);
+}
+
+function modal(title, html) {
+    $('#modal-title').textContent = title;
+    $('#modal-body').innerHTML = html;
+    $('#modal').hidden = false;
+}
+function closeModal() { $('#modal').hidden = true; }
+
+function confirmBox(title, text, okLabel, danger = true) {
+    return new Promise(res => {
+        modal(title, `<p style="margin:0 0 16px;line-height:1.6">${esc(text)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="cb-no">ביטול</button><button class="btn ${danger ? 'solid-danger' : 'primary'}" id="cb-yes">${esc(okLabel)}</button></div>`);
+        $('#cb-no').onclick = () => { closeModal(); res(false); };
+        $('#cb-yes').onclick = () => { closeModal(); res(true); };
+    });
+}
+
+async function showHistory(id) {
+    const r = await api('/gc/history', { messageId: Number(id) });
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    const v = r.data.versions;
+    modal('מה שונה בהודעה', `<div class="versions">${v.slice().reverse().map((x, k) => `<div class="v ${x.current ? 'cur' : ''}"><small>${x.current ? 'הנוסח הנוכחי' : k === v.length - 1 ? 'הנוסח המקורי' : 'נוסח קודם'} · ${esc(fullWhen(x.at))}</small><div>${esc(x.text || '')}</div></div>`).join('')}</div>`);
+}
+
+async function showSeen(id) {
+    const r = await api('/gc/seen', { messageId: Number(id) });
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    const row = n => `<div class="row">${avatar(n.name, { cls: 'sm' })}<div class="r-text"><b>${esc(n.name)}</b></div></div>`;
+    modal('מי קרא', `<div class="sec">קראו (${r.data.read.length})</div>${r.data.read.map(row).join('') || '<div class="muted" style="padding:6px">עדיין אף אחד</div>'}
+        <div class="sec">עוד לא קראו (${r.data.unread.length})</div>${r.data.unread.map(row).join('') || '<div class="muted" style="padding:6px">כולם קראו</div>'}`);
 }
 
 // ---------- פאנל צד ----------
 
-function openPanel(name) {
-    S.panel = name;
-    $('#panel').hidden = false;
-    renderPanel();
-}
+function openPanel(name) { S.panel = name; $('#panel').hidden = false; renderPanel(); }
 function closePanel() { S.panel = null; $('#panel').hidden = true; }
 
 async function renderPanel() {
-    const d = S.info;
-    if (!d || !S.panel) return;
     const body = $('#panel-body');
+    if (S.panel === 'account') return renderAccount(body);
+    const d = S.info;
+    if (!d) { closePanel(); return; }
     const p = d.me.perms;
     if (S.panel === 'pinned') {
         $('#panel-title').textContent = 'הודעות מוצמדות';
         body.innerHTML = d.pinned.length ? d.pinned.map(m => `<div class="card-lite"><div class="muted">${esc(m.sender)} · ${esc(fullWhen(m.at))}</div><div style="white-space:pre-wrap;margin:6px 0">${rich(m.text)}</div>
-            <button class="btn sm" data-act="jump" data-id="${m.id}">מעבר להודעה</button>${p.pin ? ` <button class="btn sm" data-act="pin-off" data-id="${m.id}">ביטול הצמדה</button>` : ''}</div>`).join('') : '<div class="empty">אין הודעות מוצמדות</div>';
+            <button class="btn sm" data-act="jump" data-id="${m.id}">מעבר להודעה</button>${p.pin ? ` <button class="btn sm" data-act="pin" data-id="${m.id}" data-off="1">ביטול הצמדה</button>` : ''}</div>`).join('') : '<div class="empty">אין הודעות מוצמדות</div>';
         return;
     }
     if (S.panel === 'members') {
         $('#panel-title').textContent = `חברים (${d.memberCount})`;
-        body.innerHTML = d.members.map(m => `<div class="row">${avatar(m.name, { cls: 'sm' })}<div class="r-text"><b>${esc(m.name)} ${m.role === 'moderator' ? ROLE_TAG.moderator : ''}${m.guest ? '<span class="tag guest">אורח</span>' : ''}${m.muted ? '<span class="tag warn">מושתק</span>' : ''}</b><small>${m.online ? '<span class="online-dot"></span> מחובר/ת' : ''}${m.phone ? ` <span class="ltr">${esc(m.phone)}</span>` : ''}</small></div></div>`).join('') || '<div class="empty">אין חברים להצגה</div>';
+        body.innerHTML = d.members.map(m => `<div class="row">${avatar(m.name, { cls: 'sm', color: m.color, online: m.online })}<div class="r-text"><b>${esc(m.name)} ${roleTag(m.role)}${m.muted ? '<span class="tag warn">מושתק</span>' : ''}</b><small>${m.username ? `<span class="ltr">@${esc(m.username)}</span>` : ''}${m.online ? ' · מחובר/ת' : ''}</small></div></div>`).join('') || '<div class="empty">אין חברים להצגה</div>';
+        return;
+    }
+    if (S.panel === 'search') {
+        $('#panel-title').textContent = 'חיפוש בקבוצה';
+        body.innerHTML = `<div class="side-search" style="margin:0 0 12px"><i class="fa-solid fa-magnifying-glass"></i><input id="room-search" placeholder="מילה או שם קובץ" autocomplete="off"></div><div id="search-results"><div class="empty">הקלידו לפחות 2 תווים</div></div>`;
+        let t;
+        $('#room-search').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => searchRoom(e.target.value.trim()), 300); });
+        $('#room-search').focus();
         return;
     }
     if (S.panel === 'info') {
         $('#panel-title').textContent = 'פרטי הקבוצה';
-        const g = d.group, h = p.hours;
-        body.innerHTML = `<div style="text-align:center;margin:8px 0 16px">${avatar(g.name, { color: g.color, cls: 'lg group' })}<h3 style="margin:10px 0 4px">${esc(g.name)}</h3><div class="muted">${esc(g.description || '')}</div></div>
+        const g = d.group, h = p.hours || {};
+        body.innerHTML = `<div style="text-align:center;margin:6px 0 16px">${avatar(g.name, { color: g.color, cls: 'lg group' })}<h3 style="margin:10px 0 4px">${esc(g.name)}</h3><div class="muted">${esc(g.description || '')}</div></div>
             <div class="card-lite">
-                <div class="row"><i class="fa-solid fa-user-tag"></i><div class="r-text"><b>התפקיד שלך</b><small>${d.me.role === 'admin' ? 'מנהל' : d.me.role === 'moderator' ? 'מפקח' : p.guest ? 'אורח' : 'חבר'}</small></div></div>
-                <div class="row"><i class="fa-solid fa-pen-to-square"></i><div class="r-text"><b>כתיבה</b><small>${g.announce ? 'רק מפקחים' : 'כל החברים'}${g.slowModeSeconds ? ` · הודעה אחת כל ${g.slowModeSeconds} שניות` : ''}</small></div></div>
-                ${h && h.today ? `<div class="row"><i class="fa-solid fa-clock"></i><div class="r-text"><b>שעות פעילות</b><small>היום: ${esc(h.today)}${h.open ? ' · פתוח עכשיו' : ' · סגור עכשיו'}</small></div></div>` : ''}
+                <div class="row"><i class="fa-solid fa-user-tag"></i><div class="r-text"><b>התפקיד שלך</b><small>${{ admin: 'מנהל ראשי', owner: 'בעלים', moderator: 'מפקח' }[d.me.role] || 'חבר'}</small></div></div>
+                <div class="row"><i class="fa-solid fa-pen-to-square"></i><div class="r-text"><b>כתיבה</b><small>${g.announce ? 'רק מפקחים' : 'כל החברים'}${g.slowModeSeconds ? ` · הודעה אחת כל ${g.slowModeSeconds} שניות` : ''}${g.editWindowMinutes ? ` · עריכה עד ${g.editWindowMinutes} דק'` : ''}</small></div></div>
+                ${h.today ? `<div class="row"><i class="fa-solid fa-clock"></i><div class="r-text"><b>שעות פעילות</b><small>היום: ${esc(h.today)}${h.open ? ' · פתוח עכשיו' : ' · סגור עכשיו'}</small></div></div>` : ''}
                 <div class="row"><i class="fa-solid fa-paperclip"></i><div class="r-text"><b>קבצים</b><small>${p.files ? `מותר · עד ${g.maxFileMb}MB` : 'לא זמין לך'}</small></div></div>
-            </div>`;
+            </div>
+            ${d.me.role !== 'admin' ? `<div class="card-lite"><div class="switch-row"><span>השתקת ההתראות של הקבוצה<small>ההודעות לא ייספרו במונה בכותרת</small></span><label class="switch"><input type="checkbox" id="notify-mute" ${d.me.notifyMuted ? 'checked' : ''}><i></i></label></div></div>
+            <button class="btn danger block" data-act="leave"><i class="fa-solid fa-right-from-bracket"></i> יציאה מהקבוצה</button>` : ''}`;
+        $('#notify-mute')?.addEventListener('change', async e => { const r = await api('/gc/notify', { groupId: S.gid, muted: e.target.checked }); if (r.ok) { d.me.notifyMuted = e.target.checked; refreshList(); } });
         return;
     }
-    if (S.panel === 'mod') {
+    if (S.panel === 'manage') {
         $('#panel-title').textContent = 'ניהול הקבוצה';
-        const tabs = [['pending', 'ממתינים'], ['members', 'חברים'], ['banned', 'חסומים'], ...(p.invites ? [['invites', 'הזמנות']] : []), ...(d.settings ? [['settings', 'הגדרות']] : []), ['log', 'יומן']];
-        if (!tabs.some(t => t[0] === S.modTab)) S.modTab = 'pending';
-        body.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="${S.modTab === k ? 'on' : ''}" data-act="mod-tab" data-tab="${k}">${l}</button>`).join('')}</div><div id="mod-body"><div class="empty"><i class="fa-solid fa-circle-notch spin"></i></div></div>`;
-        renderModTab();
+        const tabs = [...(p.approve ? [['requests', 'בקשות', d.pendingCount]] : []), ...(p.moderator || p.manage ? [['members', 'חברים'], ['banned', 'חסומים']] : []), ...(p.invite ? [['invites', 'הזמנות']] : []), ...(d.settings ? [['settings', 'הגדרות']] : []), ...(p.viewLog || p.manage ? [['log', 'יומן']] : [])];
+        if (!tabs.some(t => t[0] === S.manageTab)) S.manageTab = tabs[0] ? tabs[0][0] : 'invites';
+        body.innerHTML = `<div class="tabs">${tabs.map(([k, l, n]) => `<button class="${S.manageTab === k ? 'on' : ''}" data-act="manage-tab" data-tab="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div><div id="manage-body"><div class="empty"><i class="fa-solid fa-circle-notch spin"></i></div></div>`;
+        renderManage();
     }
 }
 
-async function renderModTab() {
-    const box = $('#mod-body');
+async function searchRoom(q) {
+    const box = $('#search-results');
     if (!box) return;
-    const p = S.info.me.perms;
-    const tab = S.modTab;
-    if (['pending', 'members', 'banned'].includes(tab)) {
-        const r = await api('/groups/mod/members', { groupId: S.gid });
+    if (q.length < 2) { box.innerHTML = '<div class="empty">הקלידו לפחות 2 תווים</div>'; return; }
+    const r = await api('/gc/search', { groupId: S.gid, q });
+    if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+    box.innerHTML = r.data.results.length ? r.data.results.map(x => `<div class="row click" data-act="jump" data-id="${x.id}"><div class="r-text"><b>${esc(x.sender)}</b><small>${esc(fullWhen(x.at))}</small><div style="font-size:.88rem;margin-top:2px">${esc(x.text)}</div></div></div>`).join('') : '<div class="empty">לא נמצאו הודעות</div>';
+}
+
+async function renderManage() {
+    const box = $('#manage-body');
+    if (!box) return;
+    const p = S.info.me.perms, tab = S.manageTab;
+    if (['requests', 'members', 'banned'].includes(tab)) {
+        const r = await api('/gc/mod/members', { groupId: S.gid });
         if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
-        const list = r.data.members.filter(m => tab === 'pending' ? m.status === 'pending' : tab === 'banned' ? m.status === 'banned' : m.status === 'active');
-        box.innerHTML = list.length ? list.map(m => memberRow(m, p)).join('') : `<div class="empty">${tab === 'pending' ? 'אין בקשות שממתינות' : tab === 'banned' ? 'אין חסומים' : 'אין חברים'}</div>`;
+        const list = r.data.members.filter(m => tab === 'requests' ? m.status === 'pending' : tab === 'banned' ? m.status === 'banned' : m.status === 'active');
+        const add = tab === 'members' && p.add ? `<div class="card-lite"><div class="field" style="margin:0"><label>הוספת חברים</label><input class="input" id="add-search" placeholder="חיפוש לפי שם או שם משתמש" autocomplete="off"></div><div id="add-results"></div></div>` : '';
+        box.innerHTML = add + (list.length ? list.map(m => memberRow(m, p)).join('') : `<div class="empty">${tab === 'requests' ? 'אין בקשות שממתינות' : tab === 'banned' ? 'אין חסומים' : 'אין חברים'}</div>`);
+        if (add) { let t; $('#add-search').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => searchAccounts(e.target.value.trim()), 300); }); }
         return;
     }
     if (tab === 'invites') return renderInvites(box);
     if (tab === 'settings') return renderSettings(box);
     if (tab === 'log') {
-        const r = await api('/groups/mod/log', { groupId: S.gid });
-        box.innerHTML = r.ok && r.data.log.length ? r.data.log.map(l => `<div class="row"><div class="r-text"><b>${esc(LOG_LABELS[l.action] || l.action)}</b><small>${esc(l.actor)} · ${esc(fullWhen(l.at))}${l.details ? ' · ' + esc(l.details) : ''}</small></div></div>`).join('') : '<div class="empty">היומן ריק</div>';
+        const r = await api('/gc/mod/log', { groupId: S.gid });
+        box.innerHTML = r.ok && r.data.log.length ? r.data.log.map(l => `<div class="row"><div class="r-text"><b>${esc(LOG_LABELS[l.action] || l.action)}</b><small>${esc(l.actor)} · ${esc(fullWhen(l.at))}</small>${l.details ? `<div style="font-size:.84rem;color:var(--text-2)">${esc(l.details)}</div>` : ''}</div></div>`).join('') : '<div class="empty">היומן ריק</div>';
     }
+}
+
+async function searchAccounts(q) {
+    const box = $('#add-results');
+    if (!box) return;
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    const r = await api('/gc/mod/search', { groupId: S.gid, q });
+    if (!r.ok) { box.innerHTML = `<div class="muted">${esc(r.error)}</div>`; return; }
+    box.innerHTML = r.data.results.length ? r.data.results.map(a => `<div class="row">${avatar(a.name, { cls: 'sm', color: a.color })}<div class="r-text"><b>${esc(a.name)}</b><small class="ltr">${a.username ? '@' + esc(a.username) : ''}</small></div>
+        ${a.memberStatus === 'active' ? '<span class="tag good">חבר</span>' : `<button class="btn sm primary" data-act="add-member" data-id="${esc(a.id)}">הוספה</button>`}</div>`).join('') : '<div class="muted" style="padding:8px">לא נמצאו חשבונות</div>';
 }
 
 function memberRow(m, p) {
     const status = m.status === 'banned' ? `<span class="tag bad">חסום${m.bannedUntil ? ' עד ' + esc(fullWhen(m.bannedUntil)) : ''}</span>` : m.mutedUntil ? `<span class="tag warn">מושתק עד ${esc(fullWhen(m.mutedUntil))}</span>` : '';
-    const sub = [m.phone ? `<span class="ltr">${esc(m.phone)}</span>` : '', m.banReason ? esc(m.banReason) : '', m.lastSeenAt ? `נראה ${esc(fullWhen(m.lastSeenAt))}` : ''].filter(Boolean).join(' · ');
+    const sub = [m.username ? `<span class="ltr">@${esc(m.username)}</span>` : '', m.contact ? `<span class="ltr">${esc(m.contact)}</span>` : '', m.banReason ? esc(m.banReason) : '', m.lastSeenAt ? `נראה ${esc(fullWhen(m.lastSeenAt))}` : ''].filter(Boolean).join(' · ');
     const self = m.key === S.info.me.key;
     let acts = '';
     if (!self) {
         if (m.status === 'pending' && p.approve) acts = `<button class="btn sm primary" data-act="mod" data-a="approve" data-k="${esc(m.key)}">אישור</button><button class="btn sm" data-act="mod" data-a="reject" data-k="${esc(m.key)}">דחייה</button>`;
         else if (m.status === 'banned' && p.ban) acts = `<button class="btn sm" data-act="mod" data-a="unban" data-k="${esc(m.key)}">ביטול חסימה</button>`;
-        else if (m.status === 'active' && (m.role !== 'moderator' || p.admin)) acts = `<button class="btn sm" data-act="member-menu" data-k="${esc(m.key)}"><i class="fa-solid fa-ellipsis"></i> פעולות</button>`;
+        else if (m.status === 'active' && ((m.role === 'member') || p.manage)) acts = `<button class="btn sm" data-act="member-menu" data-k="${esc(m.key)}"><i class="fa-solid fa-ellipsis"></i></button>`;
     }
-    return `<div class="row" data-k="${esc(m.key)}">${avatar(m.name, { cls: 'sm' })}<div class="r-text"><b>${esc(m.name)} ${m.role === 'moderator' ? ROLE_TAG.moderator : ''}${m.guest ? '<span class="tag guest">אורח</span>' : ''}${status}</b><small>${sub}</small></div>${acts}</div><div class="member-acts" data-for="${esc(m.key)}" hidden></div>`;
+    return `<div class="row">${avatar(m.name, { cls: 'sm', color: m.color })}<div class="r-text"><b>${esc(m.name)} ${roleTag(m.role)}${status}</b><small>${sub}</small></div>${acts}</div>`;
 }
 
-function memberMenu(key) {
-    const box = $(`.member-acts[data-for="${CSS.escape(key)}"]`);
-    if (!box) return;
-    if (!box.hidden) { box.hidden = true; return; }
-    const p = S.info.me.perms;
-    const dur = `<select class="input" data-dur style="width:auto">${DURATIONS.map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select>`;
-    box.innerHTML = `<div class="card-lite" style="margin:0 0 8px">
-        ${p.mute || p.ban ? `<div class="field"><label>משך</label>${dur}</div>` : ''}
-        ${p.ban ? '<div class="field"><label>סיבה (לא חובה)</label><input class="input" data-reason maxlength="200"></div>' : ''}
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${p.mute ? `<button class="btn sm" data-act="mod" data-a="mute" data-k="${esc(key)}"><i class="fa-solid fa-volume-xmark"></i> השתקה</button><button class="btn sm" data-act="mod" data-a="unmute" data-k="${esc(key)}">ביטול השתקה</button>` : ''}
-            ${p.ban ? `<button class="btn sm danger" data-act="mod" data-a="ban" data-k="${esc(key)}"><i class="fa-solid fa-ban"></i> חסימה</button>` : ''}
-            ${p.remove ? `<button class="btn sm danger" data-act="mod" data-a="remove" data-k="${esc(key)}">הסרה מהקבוצה</button>` : ''}
-            ${p.admin && !key.startsWith('g:') ? `<button class="btn sm" data-act="mod" data-a="promote" data-k="${esc(key)}">מינוי למפקח</button><button class="btn sm" data-act="mod" data-a="demote" data-k="${esc(key)}">הסרת מפקח</button>` : ''}
-            ${p.admin ? `<button class="btn sm" data-act="mod" data-a="rename" data-k="${esc(key)}">שינוי שם</button>` : ''}
-        </div></div>`;
-    box.hidden = false;
+function memberMenu(el) {
+    const key = el.dataset.k, p = S.info.me.perms;
+    popMenu(el, `
+        ${p.mute ? `<button data-act="mod-dur" data-a="mute" data-k="${esc(key)}"><i class="fa-solid fa-volume-xmark"></i> השתקה…</button><button data-act="mod" data-a="unmute" data-k="${esc(key)}"><i class="fa-solid fa-volume-high"></i> ביטול השתקה</button>` : ''}
+        ${p.ban ? `<button class="danger" data-act="mod-dur" data-a="ban" data-k="${esc(key)}"><i class="fa-solid fa-ban"></i> חסימה…</button>` : ''}
+        ${p.remove ? `<button class="danger" data-act="mod" data-a="remove" data-k="${esc(key)}"><i class="fa-solid fa-user-minus"></i> הסרה מהקבוצה</button>` : ''}
+        ${p.manage ? `<button data-act="mod" data-a="promote" data-k="${esc(key)}"><i class="fa-solid fa-user-shield"></i> מינוי למפקח</button><button data-act="mod" data-a="demote" data-k="${esc(key)}"><i class="fa-solid fa-user"></i> הסרת מפקח</button>
+            <button data-act="mod" data-a="owner" data-k="${esc(key)}"><i class="fa-solid fa-crown"></i> מינוי לבעלים</button><button data-act="mod-rename" data-k="${esc(key)}"><i class="fa-solid fa-i-cursor"></i> שינוי השם בקבוצה</button>` : ''}`);
 }
 
-async function modAction(el) {
+function modDuration(el) {
     const key = el.dataset.k, action = el.dataset.a;
-    const box = $(`.member-acts[data-for="${CSS.escape(key)}"]`);
-    const extra = {};
-    if (box && !box.hidden) {
-        const d = box.querySelector('[data-dur]'); if (d) extra.minutes = Number(d.value);
-        const r = box.querySelector('[data-reason]'); if (r) extra.reason = r.value.trim();
-    }
-    if (action === 'rename') { const n = prompt('השם החדש בקבוצה'); if (!n) return; extra.name = n; }
-    if (['remove', 'ban', 'reject'].includes(action) && !confirm(action === 'ban' ? 'לחסום את החבר בקבוצה?' : action === 'remove' ? 'להסיר את החבר מהקבוצה?' : 'לדחות את הבקשה?')) return;
-    const r = await api('/groups/mod/action', { groupId: S.gid, memberKey: key, action, ...extra });
+    closeMenu();
+    modal(action === 'ban' ? 'חסימה בקבוצה' : 'השתקה בקבוצה', `<div class="field"><label>משך</label><select class="input" id="md-dur">${DURATIONS.map(([m, l]) => `<option value="${m}" ${m === 1440 ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        ${action === 'ban' ? '<div class="field"><label>סיבה (רואים אותה המפקחים)</label><input class="input" id="md-reason" maxlength="200"></div>' : ''}
+        <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-act="modal-close">ביטול</button><button class="btn solid-danger" id="md-go">${action === 'ban' ? 'חסימה' : 'השתקה'}</button></div>`);
+    $('#md-go').onclick = async () => { const minutes = Number($('#md-dur').value), reason = $('#md-reason') ? $('#md-reason').value.trim() : ''; closeModal(); await modAction(key, action, { minutes, reason }); };
+}
+
+async function modAction(key, action, extra = {}) {
+    if (['remove', 'reject'].includes(action) && !(await confirmBox(action === 'remove' ? 'הסרה מהקבוצה' : 'דחיית בקשה', action === 'remove' ? 'החבר יוסר מהקבוצה. אפשר להוסיף אותו שוב בהמשך.' : 'הבקשה תידחה.', action === 'remove' ? 'הסרה' : 'דחייה'))) return;
+    const r = await api('/gc/mod/action', { groupId: S.gid, memberKey: key, action, ...extra });
     if (!r.ok) { toast(r.error, 'bad'); return; }
     toast('בוצע', 'good');
-    const o = await api('/groups/open', { groupId: S.gid });
-    if (o.ok) { S.info = o.data; renderRoomHead(); }
-    renderModTab();
+    await reloadInfo();
+    renderManage();
 }
 
 async function renderInvites(box) {
-    const r = await api('/groups/mod/invites', { groupId: S.gid });
+    const r = await api('/gc/mod/invites', { groupId: S.gid });
     if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
-    const p = S.info.me.perms, s = S.info.settings;
+    const p = S.info.me.perms;
     box.innerHTML = `<form class="card-lite" id="inv-form">
-            <div class="field"><label>תיאור (למי ההזמנה)</label><input class="input" name="note" maxlength="80" placeholder="למשל: מתנדבים חדשים"></div>
+            <div class="field"><label>למי ההזמנה (תיאור)</label><input class="input" name="note" maxlength="80" placeholder="למשל: מתנדבים חדשים"></div>
             <div class="grid2">
-                <div class="field"><label>תוקף</label><select class="input" name="hours"><option value="24">יום</option><option value="168" selected>שבוע</option><option value="720">חודש</option><option value="0">ללא הגבלה</option><option value="1">שעה</option></select></div>
-                <div class="field"><label>מספר שימושים</label><select class="input" name="maxUses"><option value="0">ללא הגבלה</option><option value="1">1</option><option value="5">5</option><option value="10">10</option><option value="50">50</option></select></div>
+                <div class="field"><label>תוקף</label><select class="input" name="hours"><option value="1">שעה</option><option value="24">יום</option><option value="168" selected>שבוע</option><option value="720">חודש</option><option value="0">ללא הגבלה</option></select></div>
+                <div class="field"><label>מספר שימושים</label><select class="input" name="maxUses"><option value="0">ללא הגבלה</option><option value="1">1</option><option value="5">5</option><option value="10">10</option><option value="50">50</option><option value="200">200</option></select></div>
             </div>
-            <div class="switch-row"><span>אישור מפקח לכל מצטרף</span><label class="switch"><input type="checkbox" name="approval"><i></i></label></div>
-            <div class="switch-row"><span>משתמשי האתר<small>יכולים להצטרף עם החשבון שלהם</small></span><label class="switch"><input type="checkbox" name="allowUsers" checked><i></i></label></div>
-            <div class="switch-row"><span>אורחים מבחוץ<small>${!s || s.allowGuests ? 'נכנסים עם שם וטלפון' : 'כבוי בהגדרות הקבוצה'}</small></span><label class="switch"><input type="checkbox" name="allowGuests" ${!s || s.allowGuests ? 'checked' : 'disabled'}><i></i></label></div>
-            ${p.admin ? '<div class="switch-row"><span>מצטרפים כמפקחים</span><label class="switch"><input type="checkbox" name="mod"><i></i></label></div>' : ''}
+            <div class="switch-row"><span>אישור לכל מצטרף<small>המצטרפים ימתינו לאישור מפקח</small></span><label class="switch"><input type="checkbox" name="approval"><i></i></label></div>
+            ${p.manage ? '<div class="switch-row"><span>מצטרפים כמפקחים</span><label class="switch"><input type="checkbox" name="mod"><i></i></label></div>' : ''}
             <button class="btn primary block" style="margin-top:10px"><i class="fa-solid fa-link"></i> יצירת קישור הזמנה</button>
+            <p class="muted" style="margin:8px 0 0">מי שאין לו חשבון יוכל להירשם דרך הקישור.</p>
         </form>
-        <div class="sec">הזמנות קיימות</div>
+        <div class="sec">הזמנות</div>
         ${r.data.invites.map(i => `<div class="card-lite">
             <b>${esc(i.note || 'הזמנה')}</b> ${i.active ? '<span class="tag good">פעילה</span>' : i.revoked ? '<span class="tag bad">בוטלה</span>' : '<span class="tag">לא פעילה</span>'}
-            <div class="muted">${i.uses}${i.maxUses ? '/' + i.maxUses : ''} שימושים · ${i.expiresAt ? 'עד ' + esc(fullWhen(i.expiresAt)) : 'ללא תוקף'}${i.approval ? ' · באישור' : ''}${i.allowGuests ? ' · אורחים' : ''}${i.role === 'moderator' ? ' · כמפקחים' : ''}</div>
-            ${i.active ? `<div class="invite-link"><input class="input ltr" readonly value="${esc(location.origin + '/salamon/groups?invite=' + i.code)}"><button class="btn sm" data-act="copy-invite">העתקה</button><button class="btn sm danger" data-act="revoke" data-id="${esc(i.id)}">ביטול</button></div>` : ''}
+            <div class="muted">${i.uses}${i.maxUses ? '/' + i.maxUses : ''} שימושים · ${i.expiresAt ? 'עד ' + esc(fullWhen(i.expiresAt)) : 'ללא תוקף'}${i.approval ? ' · באישור' : ''}${i.role === 'moderator' ? ' · כמפקחים' : ''}</div>
+            ${i.active ? `<div class="inline"><input class="input ltr" readonly value="${esc(location.origin + '/salamon/groups?invite=' + i.code)}"><button class="btn sm" data-act="copy-input">העתקה</button><button class="btn sm danger" data-act="revoke" data-id="${esc(i.id)}">ביטול</button></div>` : ''}
         </div>`).join('') || '<div class="empty">אין הזמנות</div>'}`;
     $('#inv-form').addEventListener('submit', async e => {
         e.preventDefault();
         const f = e.target;
-        const r2 = await api('/groups/mod/invites', { groupId: S.gid, create: { note: f.note.value.trim(), hours: Number(f.hours.value), maxUses: Number(f.maxUses.value), approval: f.approval.checked, allowUsers: f.allowUsers.checked, allowGuests: f.allowGuests.checked, role: f.mod && f.mod.checked ? 'moderator' : 'member' } });
+        const r2 = await api('/gc/mod/invites', { groupId: S.gid, create: { note: f.note.value.trim(), hours: Number(f.hours.value), maxUses: Number(f.maxUses.value), approval: f.approval.checked, role: f.mod && f.mod.checked ? 'moderator' : 'member' } });
         if (!r2.ok) { toast(r2.error, 'bad'); return; }
         toast('קישור ההזמנה נוצר', 'good');
         renderInvites(box);
     });
 }
 
-// ---------- טופס הגדרות קבוצה (משותף במבנה עם מרכז השליטה) ----------
+// ---------- טופס הגדרות קבוצה ----------
 
-function settingsForm(s, { admin, name, description, color }) {
-    const sw = (k, label, hint = '', val = s[k]) => `<div class="switch-row"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><label class="switch"><input type="checkbox" data-k="${k}" ${val ? 'checked' : ''}><i></i></label></div>`;
-    const sel = (k, label, opts) => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+function settingsForm(s, { manage, name, description, color }) {
+    const sw = (k, label, hint = '') => `<div class="switch-row"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><label class="switch"><input type="checkbox" data-k="${k}" ${s[k] ? 'checked' : ''}><i></i></label></div>`;
+    const sel = (k, label, opts, hint = '') => `<div class="field"><label>${label}</label><select class="input" data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</div>`;
     const days = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+    const mins = [[0, 'ללא הגבלה'], [5, '5 דקות'], [15, '15 דקות'], [60, 'שעה'], [1440, 'יום']];
     return `<div class="card-lite">
         <div class="field"><label>שם הקבוצה</label><input class="input" data-g="name" maxlength="60" value="${esc(name)}"></div>
         <div class="field"><label>תיאור</label><input class="input" data-g="description" maxlength="300" value="${esc(description || '')}"></div>
-        <div class="field"><label>צבע</label><input type="color" class="input" data-g="color" value="${esc(color || '#0b8043')}" style="height:40px;padding:4px"></div>
-        <div class="field"><label>הודעת פתיחה (מוצגת בראש הקבוצה)</label><textarea class="input" data-k="welcome" rows="3" maxlength="1000">${esc(s.welcome || '')}</textarea></div>
+        <div class="field"><label>צבע</label><div class="colors">${COLORS.map(c => `<button type="button" class="${c === color ? 'on' : ''}" style="background:${c}" data-act="pick-color" data-c="${c}"></button>`).join('')}</div><input type="hidden" data-g="color" value="${esc(color || COLORS[0])}"></div>
+        <div class="field"><label>הודעת פתיחה (בראש הקבוצה)</label><textarea class="input" data-k="welcome" rows="3" maxlength="1000">${esc(s.welcome || '')}</textarea></div>
     </div>
     <div class="sec">מי נכנס</div><div class="card-lite">
-        ${sel('visibility', 'משתמשי האתר', [['private', 'רק מי שצורף או הוזמן'], ['request', 'רואים את הקבוצה ומבקשים להצטרף'], ['public', 'רואים ומצטרפים חופשי']])}
-        ${sw('userApproval', 'אישור מפקח למשתמשי אתר', 'גם בהצטרפות דרך הזמנה')}
-        ${sw('allowGuests', 'אורחים מבחוץ', 'רק דרך קישור הזמנה')}
-        ${sw('guestApproval', 'אישור מפקח לאורחים')}
-        ${sw('guestPhoneRequired', 'אורח חייב להזין טלפון')}
+        ${sel('visibility', 'מי רואה את הקבוצה', [['private', 'רק מי שצורף או הוזמן'], ['request', 'כל החשבונות רואים ומבקשים להצטרף'], ['public', 'כל החשבונות רואים ומצטרפים חופשי']])}
+        ${sw('joinApproval', 'אישור מפקח לכל מצטרף', 'גם בהצטרפות דרך קישור הזמנה')}
+        ${sw('membersCanInvite', 'גם חברים רגילים יוצרים קישורי הזמנה')}
     </div>
     <div class="sec">כתיבה וקבצים</div><div class="card-lite">
         ${sel('whoCanPost', 'מי כותב', [['all', 'כל החברים'], ['moderators', 'רק מפקחים (ערוץ הודעות)']])}
-        ${sw('guestsCanPost', 'אורחים יכולים לכתוב')}
         ${sw('allowFiles', 'שליחת קבצים')}
-        ${sw('guestsCanSendFiles', 'אורחים יכולים לשלוח קבצים')}
         <div class="grid2">
             ${sel('maxFileMb', 'גודל קובץ מרבי', [[1, '1MB'], [5, '5MB'], [10, '10MB'], [20, '20MB']])}
             ${sel('slowModeSeconds', 'השהיה בין הודעות', [[0, 'ללא'], [5, '5 שניות'], [15, '15 שניות'], [30, '30 שניות'], [60, 'דקה'], [300, '5 דקות'], [900, '15 דקות'], [3600, 'שעה']])}
         </div>
         ${sel('maxMessageLength', 'אורך הודעה מרבי', [[200, '200 תווים'], [500, '500 תווים'], [1000, '1000 תווים'], [2000, '2000 תווים'], [4000, '4000 תווים']])}
-        ${sw('allowReplies', 'תגובה לציטוט')}
-        ${sw('allowEditOwn', 'עריכת הודעות שלי')}
-        ${sw('allowDeleteOwn', 'מחיקת הודעות שלי')}
-        ${sel('showMembers', 'מי רואה את רשימת החברים', [['all', 'כולם'], ['moderators', 'רק מפקחים']])}
-        ${sw('showReadCount', 'הצגת "נקרא ע״י"')}
+        ${sw('allowReplies', 'ציטוט ותשובה')}
+        ${sw('allowReactions', 'תגובות באימוג׳י')}
     </div>
-    <div class="sec">שעות פעילות</div><div class="card-lite">
-        <div class="switch-row"><span>הגבלה לפי שעות<small>שעון ישראל</small></span><label class="switch"><input type="checkbox" data-h="enabled" ${s.hours.enabled ? 'checked' : ''}><i></i></label></div>
-        <div class="field"><label>מחוץ לשעות</label><select class="input" data-h="mode"><option value="readonly" ${s.hours.mode === 'readonly' ? 'selected' : ''}>אפשר לקרוא, אי אפשר לכתוב</option><option value="closed" ${s.hours.mode === 'closed' ? 'selected' : ''}>הקבוצה סגורה לגמרי</option></select></div>
+    <div class="sec">עריכה ומחיקה</div><div class="card-lite">
+        ${sw('allowEditOwn', 'חברים עורכים הודעות שלהם')}
+        ${sel('editWindowMinutes', 'כמה זמן אחרי השליחה אפשר לערוך', mins)}
+        ${sel('editHistory', 'מי רואה מה שונה בהודעה שנערכה', [['all', 'כל החברים'], ['moderators', 'רק מפקחים (והכותב)'], ['none', 'אף אחד']])}
+        ${sw('allowDeleteOwn', 'חברים מוחקים הודעות שלהם')}
+        ${sel('deleteWindowMinutes', 'כמה זמן אחרי השליחה אפשר למחוק', mins)}
+        ${sw('deletedPlaceholder', 'להשאיר "ההודעה נמחקה" במקום ההודעה', 'כשכבוי, ההודעה נעלמת לגמרי')}
+        ${sw('moderatorsSeeDeleted', 'מפקחים רואים תוכן שנמחק ויכולים לשחזר')}
+    </div>
+    <div class="sec">פרטיות</div><div class="card-lite">
+        ${sel('showMembers', 'מי רואה את רשימת החברים', [['all', 'כולם'], ['moderators', 'רק מפקחים']])}
+        ${sw('readReceipts', 'אישורי קריאה ("נקרא ע״י")')}
+        ${sw('showOnline', 'להציג מי מחובר עכשיו')}
+    </div>
+    <div class="sec">שעות פעילות (שעון ישראל)</div><div class="card-lite">
+        <div class="switch-row"><span>הגבלה לפי שעות</span><label class="switch"><input type="checkbox" data-h="enabled" ${s.hours.enabled ? 'checked' : ''}><i></i></label></div>
+        <div class="field" style="margin-top:8px"><label>מחוץ לשעות</label><select class="input" data-h="mode"><option value="readonly" ${s.hours.mode === 'readonly' ? 'selected' : ''}>אפשר לקרוא, אי אפשר לכתוב</option><option value="closed" ${s.hours.mode === 'closed' ? 'selected' : ''}>הקבוצה סגורה לגמרי</option></select></div>
         <div class="switch-row"><span>המפקחים לא מוגבלים</span><label class="switch"><input type="checkbox" data-h="exemptModerators" ${s.hours.exemptModerators ? 'checked' : ''}><i></i></label></div>
         ${s.hours.days.map((d, i) => `<div class="hours-day"><span>יום ${days[i]}</span><label class="switch"><input type="checkbox" data-day="${i}" data-f="on" ${d.on ? 'checked' : ''}><i></i></label><input type="time" class="input" data-day="${i}" data-f="from" value="${esc(d.from)}"><input type="time" class="input" data-day="${i}" data-f="to" value="${esc(d.to)}"></div>`).join('')}
     </div>
-    ${admin ? `<div class="sec">הרשאות המפקחים</div><div class="card-lite">
-        ${[['approve', 'אישור מצטרפים'], ['remove', 'הסרת חברים'], ['ban', 'חסימה'], ['mute', 'השתקה'], ['deleteMessages', 'מחיקת הודעות של אחרים'], ['pin', 'הצמדת הודעות'], ['invites', 'ניהול קישורי הזמנה'], ['editSettings', 'שינוי הגדרות הקבוצה'], ['seePhones', 'צפייה במספרי טלפון']]
+    ${manage ? `<div class="sec">מה מפקחים רשאים לעשות</div><div class="card-lite">
+        ${[['approve', 'אישור מצטרפים'], ['add', 'הוספת חברים'], ['remove', 'הסרת חברים'], ['ban', 'חסימה'], ['mute', 'השתקה'], ['deleteMessages', 'מחיקת הודעות של אחרים'], ['pin', 'הצמדת הודעות'], ['invites', 'ניהול קישורי הזמנה'], ['editSettings', 'שינוי הגדרות הקבוצה'], ['viewLog', 'צפייה ביומן']]
             .map(([k, l]) => `<div class="switch-row"><span>${l}</span><label class="switch"><input type="checkbox" data-mp="${k}" ${s.moderatorPerms[k] ? 'checked' : ''}><i></i></label></div>`).join('')}
     </div>` : ''}`;
 }
@@ -1003,7 +1254,7 @@ function settingsForm(s, { admin, name, description, color }) {
 function readSettingsForm(root) {
     const out = { settings: { hours: { days: [] }, moderatorPerms: {} } };
     $$('[data-g]', root).forEach(el => { out[el.dataset.g] = el.value; });
-    $$('[data-k]', root).forEach(el => { out.settings[el.dataset.k] = el.type === 'checkbox' ? el.checked : (/^\d+$/.test(el.value) && el.tagName === 'SELECT' ? Number(el.value) : el.value); });
+    $$('[data-k]', root).forEach(el => { out.settings[el.dataset.k] = el.type === 'checkbox' ? el.checked : (el.tagName === 'SELECT' && /^\d+$/.test(el.value) ? Number(el.value) : el.value); });
     $$('[data-h]', root).forEach(el => { out.settings.hours[el.dataset.h] = el.type === 'checkbox' ? el.checked : el.value; });
     $$('[data-day]', root).forEach(el => { const i = Number(el.dataset.day); out.settings.hours.days[i] = out.settings.hours.days[i] || {}; out.settings.hours.days[i][el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; });
     $$('[data-mp]', root).forEach(el => { out.settings.moderatorPerms[el.dataset.mp] = el.checked; });
@@ -1012,129 +1263,255 @@ function readSettingsForm(root) {
 
 function renderSettings(box) {
     const d = S.info;
-    box.innerHTML = `<form id="set-form">${settingsForm(d.settings, { admin: d.me.perms.admin, name: d.group.name, description: d.group.description, color: d.group.color })}<button class="btn primary block" style="margin-top:12px">שמירת הגדרות</button></form>`;
+    box.innerHTML = `<form id="set-form">${settingsForm(d.settings, { manage: d.me.perms.manage, name: d.group.name, description: d.group.description, color: d.group.color })}<button class="btn primary block" style="margin-top:12px">שמירת הגדרות</button></form>`;
     $('#set-form').addEventListener('submit', async e => {
         e.preventDefault();
-        const r = await api('/groups/mod/settings', { groupId: S.gid, ...readSettingsForm(e.target) });
+        const r = await api('/gc/mod/settings', { groupId: S.gid, ...readSettingsForm(e.target) });
         if (!r.ok) { toast(r.error, 'bad'); return; }
         toast('ההגדרות נשמרו', 'good');
-        const o = await api('/groups/open', { groupId: S.gid });
-        if (o.ok) { S.info = o.data; renderRoomHead(); }
+        await reloadInfo();
         refreshList();
+    });
+}
+
+// ---------- החשבון שלי ----------
+
+async function renderAccount(body) {
+    $('#panel-title').textContent = 'החשבון שלי';
+    if (!S.auth.token) { body.innerHTML = '<div class="empty">נכנסת ממרכז השליטה כמנהל ראשי.</div>'; return; }
+    const [me, sess] = await Promise.all([api('/gc/me'), api('/gc/account/sessions')]);
+    if (!me.ok) { body.innerHTML = `<div class="empty">${esc(me.error)}</div>`; return; }
+    const a = me.data.account;
+    S.me = a; renderMe();
+    const salamonToken = ls.get('userToken');
+    body.innerHTML = `<div style="text-align:center;margin:4px 0 14px">${avatar(a.name, { color: a.color, cls: 'lg' })}<h3 style="margin:8px 0 0">${esc(a.name)}</h3><div class="muted ltr">${a.username ? '@' + esc(a.username) : ''}</div></div>
+        <form class="card-lite" id="acc-form">
+            <div class="field"><label>שם תצוגה</label><input class="input" name="displayName" value="${esc(a.name)}" maxlength="40" required></div>
+            <div class="field"><label>שם משתמש</label><input class="input ltr" name="username" value="${esc(a.username)}" placeholder="בחרו שם משתמש" pattern="[A-Za-z0-9][A-Za-z0-9._]{2,29}"></div>
+            <div class="field"><label>מייל (לשחזור סיסמה)</label><input class="input ltr" name="email" type="email" value="${esc(a.email)}"></div>
+            <div class="field"><label>משפט עליי</label><input class="input" name="bio" value="${esc(a.bio)}" maxlength="160"></div>
+            <div class="field"><label>צבע</label><div class="colors">${COLORS.map(c => `<button type="button" class="${c === a.color ? 'on' : ''}" style="background:${c}" data-act="pick-color" data-c="${c}"></button>`).join('')}</div><input type="hidden" name="color" data-g="color" value="${esc(a.color)}"></div>
+            <button class="btn primary block">שמירה</button>
+        </form>
+        <div class="sec">סיסמה</div>
+        <form class="card-lite" id="pw-form">
+            ${a.hasPassword ? '<div class="field"><label>הסיסמה הנוכחית</label><input class="input ltr" name="current" type="password" required autocomplete="current-password"></div>' : '<div class="alert info">עדיין אין לחשבון סיסמה (נכנסת עם עכשיו סלומון). קבעו שם משתמש וסיסמה כדי להיכנס גם בלי האתר.</div>'}
+            <div class="field"><label>${a.hasPassword ? 'סיסמה חדשה' : 'סיסמה'}</label><input class="input ltr" name="password" type="password" required minlength="8" autocomplete="new-password"><small>לפחות 8 תווים, אותיות וספרות</small></div>
+            <button class="btn block">${a.hasPassword ? 'החלפת סיסמה' : 'קביעת סיסמה'}</button>
+        </form>
+        <div class="sec">עכשיו סלומון</div>
+        <div class="card-lite">${a.linkedSalamon ? `<div class="row"><i class="fa-solid fa-link" style="color:var(--accent)"></i><div class="r-text"><b>מחובר לחשבון עכשיו סלומון</b><small>אפשר להיכנס בלחיצה מהאתר</small></div><button class="btn sm" data-act="unlink-salamon">ניתוק</button></div>`
+            : salamonToken ? '<div class="row"><i class="fa-solid fa-link-slash"></i><div class="r-text"><b>לא מחובר</b><small>אתם מחוברים לאתר בדפדפן הזה</small></div><button class="btn sm primary" data-act="link-salamon">חיבור</button></div>'
+            : '<div class="muted">כדי לחבר, התחברו קודם לאתר עכשיו סלומון באותו דפדפן.</div>'}</div>
+        <div class="sec">מכשירים מחוברים</div>
+        <div class="card-lite">${sess.ok ? sess.data.sessions.map(s => `<div class="row"><i class="fa-solid fa-${/iPhone|Android/.test(s.device) ? 'mobile-screen' : 'laptop'}"></i><div class="r-text"><b>${esc(s.device)} ${s.current ? '<span class="tag good">המכשיר הזה</span>' : ''}</b><small>פעילות אחרונה ${esc(fullWhen(s.lastUsedAt))}</small></div>${s.current ? '' : `<button class="btn sm" data-act="revoke-session" data-id="${esc(s.id)}">ניתוק</button>`}</div>`).join('') : ''}
+            ${sess.ok && sess.data.sessions.length > 1 ? '<button class="btn sm block" style="margin-top:8px" data-act="revoke-session" data-id="others">ניתוק כל שאר המכשירים</button>' : ''}</div>
+        <button class="btn block" data-act="logout" style="margin-top:6px"><i class="fa-solid fa-right-from-bracket"></i> יציאה</button>
+        <button class="btn danger block" data-act="delete-account" style="margin-top:8px">מחיקת החשבון</button>`;
+    $('#acc-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const d = Object.fromEntries(new FormData(e.target).entries());
+        if (!d.username) delete d.username;
+        const r = await api('/gc/account/update', d);
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        toast('הפרטים נשמרו', 'good'); S.me = r.data.account; renderMe(); renderPanel();
+    });
+    $('#pw-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const r = await api('/gc/account/password', Object.fromEntries(new FormData(e.target).entries()));
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        toast(r.data.message || 'הסיסמה נשמרה', 'good'); renderPanel();
     });
 }
 
 // ---------- פעולות ----------
 
 const actions = {
-    open: el => openGroup(Number(el.dataset.id)),
-    back: () => { $('#app').classList.remove('in-room'); S.gid = null; history.replaceState(null, '', location.pathname + (S.auth.adminToken ? '#as=admin' : '')); renderList(); },
+    'auth-tab': el => showAuth(el.dataset.tab),
+    'auth-forgot': () => showForgot(1),
+    'auth-salamon': salamonLogin,
+    'remember-return': () => ls.set('salamonReturnTo', location.href),
+    open: el => { closePanelOnMobile(); openGroup(Number(el.dataset.id)); },
+    back: () => { $('#app').classList.remove('in-room'); S.gid = null; closeSocket(); history.replaceState(null, '', location.pathname); renderList(); },
     join: async el => {
-        const r = await api('/groups/join', { groupId: Number(el.dataset.id) });
+        const r = await api('/gc/join', { groupId: Number(el.dataset.id) });
         if (!r.ok) { toast(r.error, 'bad'); return; }
         toast(r.data.status === 'pending' ? 'הבקשה נשלחה לאישור' : 'הצטרפת לקבוצה', 'good');
         await refreshList();
         if (r.data.status === 'active') openGroup(Number(el.dataset.id));
     },
+    create: () => {
+        modal('קבוצה חדשה', `<form id="create-form"><div class="field"><label>שם הקבוצה</label><input class="input" name="name" required maxlength="60"></div><div class="field"><label>תיאור</label><input class="input" name="description" maxlength="300"></div>
+            <div class="field"><label>צבע</label><div class="colors">${COLORS.map((c, k) => `<button type="button" class="${k === 0 ? 'on' : ''}" style="background:${c}" data-act="pick-color" data-c="${c}"></button>`).join('')}</div><input type="hidden" name="color" data-g="color" value="${COLORS[0]}"></div>
+            <button class="btn primary block">יצירה</button><p class="muted" style="margin:8px 0 0">את/ה תהיה הבעלים של הקבוצה, ותוכל/י להגדיר אותה אחרי היצירה.</p></form>`);
+        $('#create-form').addEventListener('submit', async e => {
+            e.preventDefault();
+            const r = await api('/gc/group/create', Object.fromEntries(new FormData(e.target).entries()));
+            if (!r.ok) { toast(r.error, 'bad'); return; }
+            closeModal(); await refreshList(); openGroup(r.data.id);
+        });
+    },
     leave: async () => {
-        $('#room-menu').hidden = true;
-        if (!confirm('לצאת מהקבוצה?')) return;
-        const r = await api('/groups/leave', { groupId: S.gid });
+        if (!(await confirmBox('יציאה מהקבוצה', 'לא תקבלו יותר הודעות מהקבוצה. כדי לחזור תצטרכו להצטרף שוב.', 'יציאה'))) return;
+        const r = await api('/gc/leave', { groupId: S.gid });
         if (!r.ok) { toast(r.error, 'bad'); return; }
-        S.gid = null; $('#room').hidden = true; $('#empty-main').hidden = false; $('#app').classList.remove('in-room');
+        closePanel(); S.gid = null; closeSocket(); $('#room').hidden = true; $('#empty-main').hidden = false; $('#app').classList.remove('in-room');
         refreshList();
     },
-    menu: () => { $('#room-menu').hidden = !$('#room-menu').hidden; },
-    panel: el => { $('#room-menu').hidden = true; S.panel === el.dataset.panel ? closePanel() : openPanel(el.dataset.panel); },
+    panel: el => { S.panel === el.dataset.panel ? closePanel() : openPanel(el.dataset.panel); },
     'panel-close': closePanel,
-    'mod-tab': el => { S.modTab = el.dataset.tab; renderPanel(); },
-    'member-menu': el => memberMenu(el.dataset.k),
-    mod: el => modAction(el),
-    revoke: async el => {
-        if (!confirm('לבטל את קישור ההזמנה?')) return;
-        const r = await api('/groups/mod/invites', { groupId: S.gid, revoke: el.dataset.id });
-        if (!r.ok) { toast(r.error, 'bad'); return; }
-        renderModTab();
+    'manage-tab': el => { S.manageTab = el.dataset.tab; renderPanel(); },
+    'member-menu': el => memberMenu(el),
+    'mod-dur': el => modDuration(el),
+    'mod-rename': async el => {
+        closeMenu();
+        modal('שינוי השם בקבוצה', `<div class="field"><label>השם שיוצג בקבוצה</label><input class="input" id="rn" maxlength="40"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-act="modal-close">ביטול</button><button class="btn primary" id="rn-go">שמירה</button></div>`);
+        $('#rn-go').onclick = () => { const name = $('#rn').value.trim(); closeModal(); if (name) modAction(el.dataset.k, 'rename', { name }); };
     },
-    'copy-invite': el => { const i = el.parentElement.querySelector('input'); navigator.clipboard?.writeText(i.value).then(() => toast('הקישור הועתק', 'good')).catch(() => { i.select(); document.execCommand('copy'); }); },
+    mod: el => { closeMenu(); modAction(el.dataset.k, el.dataset.a); },
+    'add-member': async el => {
+        const r = await api('/gc/mod/add', { groupId: S.gid, accounts: [el.dataset.id] });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        toast(r.data.added ? 'נוסף לקבוצה' : 'כבר חבר בקבוצה', 'good');
+        await reloadInfo(); renderManage();
+    },
+    revoke: async el => {
+        if (!(await confirmBox('ביטול הזמנה', 'הקישור יפסיק לעבוד מיד.', 'ביטול הקישור'))) return;
+        const r = await api('/gc/mod/invites', { groupId: S.gid, revoke: el.dataset.id });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        renderManage();
+    },
+    'copy-input': el => { const i = el.parentElement.querySelector('input'); navigator.clipboard?.writeText(i.value).then(() => toast('הקישור הועתק', 'good')).catch(() => { i.select(); document.execCommand('copy'); }); },
+    'pick-color': el => { const wrap = el.closest('.field'); $$('.colors button', wrap).forEach(b => b.classList.toggle('on', b === el)); wrap.querySelector('input[type=hidden]').value = el.dataset.c; },
     older: loadOlder,
     bottom: () => { const b = $('#msgs'); b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); },
-    jump: el => { if (S.panel === 'pinned' && window.matchMedia('(max-width: 900px)').matches) closePanel(); jump(el.dataset.id); },
-    reply: el => { const m = S.messages.find(x => String(x.id) === el.dataset.id); if (!m) return; S.editId = null; S.replyTo = { id: m.id, sender: m.sender, text: m.text || (m.file ? '📎 ' + m.file.name : '') }; bars(); $('#input').focus(); },
+    jump: el => { if (matchMedia('(max-width: 900px)').matches) closePanel(); jump(el.dataset.id); },
+    reply: el => { closeMenu(); const m = S.messages.find(x => String(x.id) === el.dataset.id); if (!m) return; S.editId = null; S.replyTo = { id: m.id, sender: m.sender, text: m.text || (m.file ? '📎 ' + m.file.name : '') }; bars(); $('#input').focus(); },
     'reply-cancel': () => { S.replyTo = null; bars(); },
-    edit: el => { const m = S.messages.find(x => String(x.id) === el.dataset.id); if (!m) return; S.replyTo = null; S.editId = m.id; $('#input').value = m.text; grow(); bars(); $('#input').focus(); },
+    edit: el => { closeMenu(); const m = S.messages.find(x => String(x.id) === el.dataset.id); if (!m) return; S.replyTo = null; S.editId = m.id; $('#input').value = m.text; grow(); bars(); $('#input').focus(); },
     'edit-cancel': () => { S.editId = null; $('#input').value = ''; grow(); bars(); },
-    delete: async el => {
-        const m = S.messages.find(x => String(x.id) === el.dataset.id);
-        if (!m || !confirm(m.mine ? 'למחוק את ההודעה?' : `למחוק את ההודעה של ${m.sender}?`)) return;
-        const r = await api('/groups/delete', { messageId: m.id });
+    history: el => { closeMenu(); showHistory(el.dataset.id); },
+    seen: el => { closeMenu(); showSeen(el.dataset.id); },
+    'msg-menu': el => msgMenu(el),
+    'react-pick': el => reactPick(el),
+    react: async el => {
+        closeMenu();
+        const r = await api('/gc/react', { messageId: Number(el.dataset.id), emoji: el.dataset.e });
         if (!r.ok) { toast(r.error, 'bad'); return; }
         S.hash = ''; loadMessages();
+    },
+    'delete-me': async el => {
+        closeMenu();
+        const r = await api('/gc/delete', { messageId: Number(el.dataset.id), scope: 'me' });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        S.messages = S.messages.filter(m => String(m.id) !== el.dataset.id); S.hash = ''; renderMessages();
+    },
+    'delete-all': async el => {
+        closeMenu();
+        const m = S.messages.find(x => String(x.id) === el.dataset.id);
+        if (!m || !(await confirmBox('מחיקה לכולם', m.mine ? 'ההודעה תימחק אצל כל חברי הקבוצה.' : `ההודעה של ${m.sender} תימחק אצל כל חברי הקבוצה.`, 'מחיקה'))) return;
+        const r = await api('/gc/delete', { messageId: m.id, scope: 'all' });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        S.hash = ''; loadMessages();
+    },
+    restore: async el => {
+        const r = await api('/gc/restore', { messageId: Number(el.dataset.id) });
+        if (!r.ok) { toast(r.error, 'bad'); return; }
+        toast('ההודעה שוחזרה', 'good'); S.hash = ''; loadMessages();
     },
     pin: async el => {
-        const m = S.messages.find(x => String(x.id) === el.dataset.id); if (!m) return;
-        const r = await api('/groups/pin', { messageId: m.id, pinned: !m.pinned });
+        closeMenu();
+        const m = S.messages.find(x => String(x.id) === el.dataset.id);
+        const pinned = el.dataset.off ? false : !(m && m.pinned);
+        const r = await api('/gc/pin', { messageId: Number(el.dataset.id), pinned });
         if (!r.ok) { toast(r.error, 'bad'); return; }
-        const o = await api('/groups/open', { groupId: S.gid }); if (o.ok) { S.info = o.data; renderRoomHead(); if (S.panel) renderPanel(); }
-        S.hash = ''; loadMessages();
+        await reloadInfo(); S.hash = ''; loadMessages();
     },
-    'pin-off': async el => { await api('/groups/pin', { messageId: Number(el.dataset.id), pinned: false }); const o = await api('/groups/open', { groupId: S.gid }); if (o.ok) { S.info = o.data; renderRoomHead(); renderPanel(); } S.hash = ''; loadMessages(); },
-    copy: el => { const m = S.messages.find(x => String(x.id) === el.dataset.id); if (m) navigator.clipboard?.writeText(m.text).then(() => toast('הועתק', 'good')); },
+    copy: el => { closeMenu(); const m = S.messages.find(x => String(x.id) === el.dataset.id); if (m) navigator.clipboard?.writeText(m.text).then(() => toast('הועתק', 'good')); },
     emoji: () => { $('#emoji').hidden = !$('#emoji').hidden; },
     'emoji-pick': el => { const i = $('#input'); i.setRangeText(el.dataset.e, i.selectionStart, i.selectionEnd, 'end'); i.focus(); sendState(); },
+    mention: el => insertMention(el.dataset.name),
     attach: () => $('#file').click(),
     'attach-cancel': () => setAttach(null),
+    'modal-close': closeModal,
+    logout: () => { closePanel(); signOut(false); },
+    'revoke-session': async el => { const r = await api('/gc/account/sessions', { revoke: el.dataset.id }); if (!r.ok) toast(r.error, 'bad'); else { toast('המכשיר נותק', 'good'); renderPanel(); } },
+    'link-salamon': async () => { const r = await api('/gc/account/salamon', { userToken: ls.get('userToken') }); if (!r.ok) toast(r.error, 'bad'); else { toast('החשבון חובר לעכשיו סלומון', 'good'); renderPanel(); } },
+    'unlink-salamon': async () => { if (!(await confirmBox('ניתוק מעכשיו סלומון', 'לא תוכלו יותר להיכנס בלחיצה מהאתר. הכניסה תהיה עם שם משתמש וסיסמה.', 'ניתוק'))) return; const r = await api('/gc/account/salamon', { unlink: true }); if (!r.ok) toast(r.error, 'bad'); else { toast('נותק', 'good'); renderPanel(); } },
+    'delete-account': () => {
+        modal('מחיקת החשבון', `<p style="margin:0 0 12px;line-height:1.6">החשבון יימחק, ותצאו מכל הקבוצות. ההודעות ששלחתם יישארו בקבוצות בשם "חשבון שנמחק".</p>
+            ${S.me.hasPassword ? '<div class="field"><label>הסיסמה שלכם לאישור</label><input class="input ltr" type="password" id="del-pw"></div>' : ''}
+            <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-act="modal-close">ביטול</button><button class="btn solid-danger" id="del-go">מחיקה לצמיתות</button></div>`);
+        $('#del-go').onclick = async () => {
+            const r = await api('/gc/account/delete', { password: $('#del-pw') ? $('#del-pw').value : '' });
+            if (!r.ok) { toast(r.error, 'bad'); return; }
+            closeModal(); closePanel(); ls.set('gcToken', null); ss.set('gcToken', null); S.auth = {}; showAuth('login', 'החשבון נמחק.');
+        };
+    },
 };
+
+function closePanelOnMobile() { if (matchMedia('(max-width: 900px)').matches) closePanel(); }
 
 function bind() {
     document.addEventListener('click', e => {
         const el = e.target.closest('[data-act]');
+        if (!e.target.closest('#menu-pop') && !(el && ['msg-menu', 'member-menu', 'react-pick'].includes(el.dataset.act))) closeMenu();
+        if (!e.target.closest('#emoji, [data-act="emoji"]')) $('#emoji').hidden = true;
         if (!el) {
-            if (!e.target.closest('.pop-wrap')) $('#room-menu').hidden = true;
-            if (!e.target.closest('#emoji, [data-act="emoji"]')) $('#emoji').hidden = true;
+            if (e.target === $('#modal')) closeModal();
             const fo = e.target.closest('[data-file-open]');
-            if (fo) { const m = S.messages.find(x => String(x.id) === fo.dataset.fileOpen); if (m && m.file) F.open(m.id, m.file); }
+            if (fo) { const m = S.messages.find(x => String(x.id) === fo.dataset.fileOpen); if (m && m.file) F.open(m.id, m.file); return; }
             const row = e.target.closest('.m');
-            if (row && 'ontouchstart' in window) { $$('#msgs .show-actions').forEach(r => r !== row && r.classList.remove('show-actions')); row.classList.toggle('show-actions'); }
+            if (row && matchMedia('(hover: none)').matches) { $$('#msgs .show-actions').forEach(r => r !== row && r.classList.remove('show-actions')); row.classList.toggle('show-actions'); }
             return;
         }
         const fn = actions[el.dataset.act];
-        if (fn) { e.preventDefault(); fn(el); }
+        if (fn) { if (el.tagName !== 'A') e.preventDefault(); fn(el); }
     });
-    $('#emoji').innerHTML = EMOJIS.map(e => `<button type="button" data-act="emoji-pick" data-e="${e}">${e}</button>`).join('');
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeModal(); $('#mentions').hidden = true; } });
+    $('#emoji').innerHTML = EMOJIS.map(x => `<button type="button" data-act="emoji-pick" data-e="${x}">${x}</button>`).join('');
     $('#search').addEventListener('input', e => { S.search = e.target.value.trim(); renderList(); });
     const input = $('#input');
-    input.addEventListener('input', () => { grow(); sendState(); if (input.value.trim()) typing(); });
+    input.addEventListener('input', () => { grow(); sendState(); mentionState(); if (input.value.trim()) typing(); });
     input.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !('ontouchstart' in window)) { e.preventDefault(); send(); }
+        const mb = $('#mentions');
+        if (!mb.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(e.key)) {
+            const items = $$('button', mb); let i = items.findIndex(b => b.classList.contains('on'));
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[i]?.classList.remove('on'); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items[i].classList.add('on'); return; }
+            e.preventDefault(); insertMention(items[Math.max(0, i)].dataset.name); return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(hover: none)').matches) { e.preventDefault(); send(); }
         if (e.key === 'Escape') { S.replyTo = null; S.editId = null; bars(); }
         if (e.key === 'ArrowUp' && !input.value) { const m = [...S.messages].reverse().find(x => x.canEdit); if (m) { e.preventDefault(); actions.edit({ dataset: { id: String(m.id) } }); } }
     });
+    input.addEventListener('blur', () => setTimeout(() => { $('#mentions').hidden = true; }, 200));
     input.addEventListener('paste', e => { const f = [...((e.clipboardData && e.clipboardData.files) || [])][0]; if (f && S.perms.files) { e.preventDefault(); setAttach(f); } });
     $('#composer').addEventListener('submit', e => { e.preventDefault(); send(); });
     $('#file').addEventListener('change', e => setAttach(e.target.files && e.target.files[0]));
-    $('#msgs').addEventListener('scroll', () => {
-        const b = $('#msgs');
-        $('#fab').classList.toggle('on', b.scrollHeight - b.scrollTop - b.clientHeight > 200);
-        if (b.scrollTop < 40 && S.hasMore && !S.loadingOlder) loadOlder();
-    });
+    $('#msgs').addEventListener('scroll', () => { updateFab(); markRead(); if ($('#msgs').scrollTop < 40 && S.hasMore && !S.loadingOlder) loadOlder(); }, { passive: true });
     const room = $('#room');
     room.addEventListener('dragover', e => { if (S.perms.files && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     room.addEventListener('drop', e => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f && S.perms.files) { e.preventDefault(); setAttach(f); } });
-    window.addEventListener('hashchange', () => { const m = /g=(\d+)/.exec(location.hash); if (m && Number(m[1]) !== S.gid) openGroup(Number(m[1])); });
+    window.addEventListener('hashchange', () => { const m = /g=(\d+)/.exec(location.hash); if (m && Number(m[1]) !== S.gid && !$('#app').hidden) openGroup(Number(m[1])); });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     injectChatFileStyles();
     bind();
-    // מנהל שנכנס ממרכז השליטה: הטוקן עובר לזיכרון של הלשונית בלבד, ונמחק מהאחסון הקבוע
-    const handoff = getItem('salamonGroupsAdmin');
-    if (handoff) { try { sessionStorage.setItem('salamonGroupsAdmin', handoff); } catch (e) {} setItem('salamonGroupsAdmin', null); }
-    S.auth = pickAuth();
     const params = new URLSearchParams(location.search);
-    const invite = params.get('invite') || (S.auth.userToken && getItem('salamonPendingInvite'));
-    if (invite) { if (params.get('invite')) history.replaceState(null, '', location.pathname); showInvite(invite); return; }
-    if (!S.auth.adminToken && !S.auth.userToken && !S.auth.guestToken) { gateLogin(); return; }
-    enterApp();
+    S.inviteCode = params.get('invite') || ls.get('gcInvite');
+    if (params.get('invite')) { ls.set('gcInvite', params.get('invite')); history.replaceState(null, '', location.pathname + location.hash); }
+    // מנהל שנכנס ממרכז השליטה: הטוקן עובר לזיכרון של הלשונית בלבד
+    const handoff = ls.get('salamonGroupsAdmin');
+    if (handoff) { ss.set('gcAdmin', handoff); ls.set('salamonGroupsAdmin', null); }
+    const cfg = await api('/gc/config');
+    S.config = cfg.ok ? cfg.data : { registration: 'open', salamonLogin: true };
+    const token = ss.get('gcToken') || ls.get('gcToken');
+    const admin = ss.get('gcAdmin');
+    if (/(^|[#&])as=admin/.test(location.hash) && admin) { S.auth = { adminToken: admin }; return enterApp(); }
+    if (token) { S.auth = { token }; return enterApp(); }
+    if (cfg.ok && !S.config.enabled) { showGate('<h1>הצ\'אט הקבוצתי כבוי כרגע</h1><p>נסו שוב מאוחר יותר.</p>'); return; }
+    // מי שמחובר לאתר עכשיו סלומון נכנס בלחיצה אחת (אם החשבון כבר קיים, ישר; אחרת מוצג מסך הכניסה)
+    showAuth(S.inviteCode && S.config.registration !== 'closed' ? 'register' : 'login');
 });
 })();

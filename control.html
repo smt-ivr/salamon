@@ -329,7 +329,7 @@
                 <!-- Groups -->
                 <section class="view" id="view-groups">
                     <div class="view-head">
-                        <div><h1>צ'אט קבוצתי</h1><p>קבוצות, מפקחים, הרשאות, שעות פעילות, הזמנות ואורחים מבחוץ · נפרד מתיבת התמיכה</p></div>
+                        <div><h1>צ'אט קבוצתי</h1><p>קבוצות, חשבונות משתמשים, מפקחים, הרשאות, שעות פעילות והזמנות · נפרד מתיבת התמיכה</p></div>
                         <div class="actions">
                             <label class="mail-toggle" title="כיבוי מסתיר את הצ'אט הקבוצתי מכולם"><input type="checkbox" id="groups-enabled"><span><i class="fa-solid fa-power-off"></i> פעיל</span></label>
                             <button class="btn" data-action="groups-open-app"><i class="fa-solid fa-arrow-up-right-from-square"></i> פתיחת הצ'אט הקבוצתי</button>
@@ -337,9 +337,25 @@
                         </div>
                     </div>
                     <div class="kpis" id="groups-kpis"></div>
-                    <div class="card">
-                        <div class="table-wrap"><table class="tbl"><thead><tr><th>קבוצה</th><th>חברים</th><th>מפקחים</th><th>אורחים</th><th>ממתינים</th><th>הודעות השבוע</th><th>מצב</th><th></th></tr></thead><tbody id="groups-body"></tbody></table></div>
+                    <div class="drawer-tabs" id="gc-tabs" style="margin-bottom:12px;">
+                        <button class="drawer-tab active" data-action="gc-tab" data-gctab="groups"><i class="fa-solid fa-people-group"></i> קבוצות</button>
+                        <button class="drawer-tab" data-action="gc-tab" data-gctab="accounts"><i class="fa-solid fa-id-card"></i> חשבונות</button>
+                        <button class="drawer-tab" data-action="gc-tab" data-gctab="settings"><i class="fa-solid fa-sliders"></i> הגדרות כלליות</button>
                     </div>
+                    <div class="card gc-pane" data-pane="groups">
+                        <div class="table-wrap"><table class="tbl"><thead><tr><th>קבוצה</th><th>חברים</th><th>מפקחים</th><th>ממתינים</th><th>הודעות השבוע</th><th>מצב</th><th></th></tr></thead><tbody id="groups-body"></tbody></table></div>
+                    </div>
+                    <div class="card gc-pane" data-pane="accounts" hidden>
+                        <div class="row" style="gap:8px;padding:12px;flex-wrap:wrap;">
+                            <input class="input" id="gc-acc-q" placeholder="חיפוש לפי שם, שם משתמש, מייל או טלפון" style="max-width:340px;">
+                            <select class="input" id="gc-acc-status" style="width:auto;"><option value="">כל החשבונות</option><option value="active">פעילים</option><option value="blocked">חסומים</option></select>
+                            <span class="muted" id="gc-acc-total"></span>
+                            <div class="spacer"></div>
+                            <button class="btn btn-primary" data-action="gc-account-new"><i class="fa-solid fa-user-plus"></i> חשבון חדש</button>
+                        </div>
+                        <div class="table-wrap"><table class="tbl"><thead><tr><th>משתמש</th><th>מייל</th><th>עכשיו סלומון</th><th>קבוצות</th><th>פעילות</th><th></th></tr></thead><tbody id="gc-acc-body"></tbody></table></div>
+                    </div>
+                    <div class="card gc-pane" data-pane="settings" hidden style="padding:16px;"><div id="gc-settings"></div></div>
                 </section>
 
                 <!-- Android app -->
