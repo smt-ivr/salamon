@@ -5,7 +5,8 @@
 'use strict';
 const { $, esc, api } = App;
 const MAX_LEN = 2000;
-const MAX_FILE = 50 * 1024 * 1024;
+// הגודל המרבי נקבע במרכז השליטה (אפשר להחריג לקוח), והשרת מעדכן אותו עם כל טעינה של השיחה
+let MAX_FILE = 50 * 1024 * 1024;
 const EMOJIS = ['😊', '🙏', '👍', '❤️', '😂', '🙂', '😅', '🤔', '😮', '😢', '🎉', '✅', '❌', '🔥', '👏', '💪', '📞', '🎧', '⏳', '📩', '🙌', '😉', '🤝', '⭐'];
 const TOPICS = ['יש לי בעיה עם הצינתוקים', 'שאלה על החשבון שלי', 'בעיה בהשמעת הודעות', 'משהו אחר'];
 
@@ -433,7 +434,7 @@ const F = createChatFiles({
 });
 
 function attach(file) {
-    if (file && file.size > MAX_FILE) { App.toast(`הקובץ גדול מדי (עד ${MAX_FILE / 1024 / 1024}MB)`, 'bad'); file = null; }
+    if (file && file.size > MAX_FILE) { App.toast(`הקובץ גדול מדי (עד ${sizeLabel(MAX_FILE)})`, 'bad'); file = null; }
     C.attach = file || null;
     const bar = $('#c-attachbar'); if (!bar) return;
     bar.hidden = !C.attach;
@@ -447,7 +448,56 @@ function attach(file) {
     sendState();
 }
 
+// קבצים גדולים (מעל ~90MB) עולים בחלקים של 20MB: כל חלק בבקשה נפרדת, עם ניסיון חוזר כשהחיבור נקטע.
+// auth: { userToken } או { adminToken, targetPhone }. מחזיר { ok, status, data } כמו שליחה רגילה
+const CHUNK_FROM = 90 * 1024 * 1024;
+async function chunkedUpload(base, auth, file, fields, onProgress) {
+    const post = async (p, body) => {
+        try {
+            const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            let d = {}; try { d = await r.json(); } catch (e) {}
+            return { ok: r.ok && d.success !== false, status: r.status, data: d };
+        } catch (e) { return { ok: false, status: 0, data: { error: 'אין תקשורת עם השרת' } }; }
+    };
+    const st = await post('/chat/upload/start', { ...auth, name: file.name, type: file.type, size: file.size });
+    if (!st.ok) return st;
+    const { uploadId, partSize, parts: total } = st.data;
+    const headers = auth.adminToken ? { 'X-Admin-Token': auth.adminToken } : { 'X-User-Token': auth.userToken };
+    const parts = [];
+    for (let n = 1; n <= total; n++) {
+        const blob = file.slice((n - 1) * partSize, Math.min(file.size, n * partSize));
+        let part = null;
+        for (let tries = 0; !part; tries++) {
+            try {
+                const res = await fetch(`${base}/chat/upload/part?u=${encodeURIComponent(uploadId)}&n=${n}`, { method: 'POST', headers, body: blob });
+                let d = {}; try { d = await res.json(); } catch (e) {}
+                if (res.ok && d.success) { part = d.part; break; }
+                if ([401, 403, 404, 413].includes(res.status)) return { ok: false, status: res.status, data: d };
+            } catch (e) {}
+            if (tries >= 3) { post('/chat/upload/abort', { ...auth, uploadId }); return { ok: false, status: 0, data: { error: 'ההעלאה נקטעה. בדקו את החיבור ונסו שוב.' } }; }
+            await new Promise(r => setTimeout(r, 1500 * (tries + 1)));
+        }
+        parts.push(part);
+        if (onProgress) onProgress(Math.round(n / total * 100));
+    }
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ ...auth, ...fields, uploadId, parts: JSON.stringify(parts) })) if (v !== undefined && v !== null) fd.append(k, v);
+    try {
+        const res = await fetch(base + '/chat/upload/complete', { method: 'POST', body: fd });
+        let d = {}; try { d = await res.json(); } catch (e) {}
+        return { ok: res.ok && d.success !== false, status: res.status, data: d };
+    } catch (e) { return { ok: false, status: 0, data: { error: 'אין תקשורת עם השרת' } }; }
+}
+function sizeLabel(bytes) {
+    return bytes >= 1024 * 1024 * 1024 ? `${Math.round(bytes / 1073741824 * 10) / 10}GB` : `${Math.round(bytes / 1048576)}MB`;
+}
+
 async function upload(path, file, fields) {
+    if (file.size > CHUNK_FROM) {
+        const r = await chunkedUpload(App.API, { userToken: App.token }, file, fields, pct => { if (pct < 100 && pct % 20 === 0) App.toast(`מעלה את הקובץ… ${pct}%`); });
+        if (r.status === 401 && App.token) App.sessionExpired();
+        return { ...r, error: r.ok ? null : (r.data.message || r.data.error || 'הקובץ לא נשלח') };
+    }
     const fd = new FormData();
     fd.append('userToken', App.token);
     for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, v);
@@ -525,6 +575,7 @@ async function fetchChat({ bottom = false } = {}) {
     C.fetching = false;
     if (!r.ok) { if (!C.messages.length && $('#c-msgs')) $('#c-msgs').innerHTML = `<div class="empty"><i class="fa-solid fa-wifi"></i>${esc(r.error)}</div>`; return; }
     const msgs = r.data.messages || [];
+    if (r.data.maxFileBytes) MAX_FILE = r.data.maxFileBytes;
     const typingChanged = C.adminTyping !== !!r.data.adminTyping;
     C.adminTyping = !!r.data.adminTyping;
     C.admin = r.data.admin || { online: false };

@@ -34,7 +34,8 @@ import java.util.function.Consumer;
 /** Chat with the Salamon team (the website's support chat): text, voice recordings, photos, videos and files. */
 public class ChatPage extends Page {
 
-    private static final long MAX_BYTES = 50L * 1024 * 1024;
+    /** The biggest file this customer may send; the control center sets it (and per-customer exceptions), the server reports it. */
+    private long maxBytes = 50L * 1024 * 1024;
     private static final int REQ_FILE = 711, REQ_MIC = 712, REQ_GALLERY = 713, REQ_PHOTO = 714, REQ_VIDEO = 715;
     private static final long MAX_RECORD_MS = 15 * 60 * 1000;
 
@@ -187,6 +188,8 @@ public class ChatPage extends Page {
                 return;
             }
             JSONArray arr = r.data.optJSONArray("messages");
+            long mx = r.data.optLong("maxFileBytes", 0);
+            if (mx > 0) maxBytes = mx;
             boolean adminTyping = r.data.optBoolean("adminTyping");
             typing.setText(adminTyping ? "מקליד/ה…" : "בדרך כלל עונים תוך זמן קצר");
             typing.setTextColor(adminTyping ? Ui.c("#00a884") : Ui.TEXT3);
@@ -376,7 +379,7 @@ public class ChatPage extends Page {
         android.app.Dialog[] d = new android.app.Dialog[1];
         addRow(box, R.drawable.ic_image, Ui.HUE_VIOLET, "תמונה או סרטון מהגלריה", null, () -> gallery(), d);
         addRow(box, R.drawable.ic_image, Ui.HUE_ROSE, "צילום תמונה", null, () -> capture(false), d);
-        addRow(box, R.drawable.ic_play, Ui.HUE_AMBER, "צילום סרטון", "עד 50MB", () -> capture(true), d);
+        addRow(box, R.drawable.ic_play, Ui.HUE_AMBER, "צילום סרטון", null, () -> capture(true), d);
         addRow(box, R.drawable.ic_mic, Ui.HUE_GREEN, "הקלטה קולית", null, this::startRecording, d);
         addRow(box, R.drawable.ic_file, Ui.HUE_BLUE, "קובץ מהטלפון", "PDF, מסמך, שמע ועוד", this::pickFile, d);
         d[0] = Ui.sheet(a, "שליחה לצוות", box);
@@ -413,7 +416,7 @@ public class ChatPage extends Page {
                 .putExtra(MediaStore.EXTRA_OUTPUT, out)
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         i.setClipData(ClipData.newRawUri("", out));
-        if (video) i.putExtra(MediaStore.EXTRA_SIZE_LIMIT, 48L * 1024 * 1024);
+        if (video) i.putExtra(MediaStore.EXTRA_SIZE_LIMIT, Math.min(maxBytes, 4000L * 1024 * 1024));
         start(i, video ? REQ_VIDEO : REQ_PHOTO, "לא נמצאה מצלמה בטלפון");
     }
 
@@ -466,8 +469,8 @@ public class ChatPage extends Page {
     }
 
     private void confirmAndSend(Uri uri, File local, String name, String mime, long size) {
-        if (size > MAX_BYTES) {
-            Toast.makeText(a, "הקובץ גדול מדי (עד 50MB)", Toast.LENGTH_LONG).show();
+        if (size > maxBytes) {
+            Toast.makeText(a, "הקובץ גדול מדי (עד " + sizeLabel(maxBytes) + ")", Toast.LENGTH_LONG).show();
             if (local != null) local.delete();
             return;
         }
@@ -476,22 +479,28 @@ public class ChatPage extends Page {
         new android.app.AlertDialog.Builder(a)
                 .setTitle("לשלוח לצוות?")
                 .setMessage(kind + (size > 0 ? "  ·  " + sizeLabel(size) : "") + (caption.isEmpty() ? "" : "\n\nעם ההודעה: " + caption))
-                .setPositiveButton("שליחה", (d, w) -> upload(uri, local, name, mime, caption))
+                .setPositiveButton("שליחה", (d, w) -> upload(uri, local, name, mime, caption, size))
                 .setNegativeButton("ביטול", (d, w) -> { if (local != null) local.delete(); })
                 .setOnCancelListener(d -> { if (local != null) local.delete(); })
                 .show();
     }
 
     private static String sizeLabel(long size) {
+        if (size >= 1024L * 1024 * 1024) return String.format(java.util.Locale.US, "%.1fGB", size / 1073741824.0);
         return size < 1024 * 1024 ? Math.max(1, size / 1024) + "KB" : String.format(java.util.Locale.US, "%.1fMB", size / 1048576.0);
     }
 
     // ---------------------------------------------------------------- upload
 
     /** uri = a file chosen on the phone (copied first), or local = a file the app made (photo / video / recording). */
-    private void upload(Uri uri, File local, String name, String mime, String caption) {
+    private void upload(Uri uri, File local, String name, String mime, String caption, long knownSize) {
         uploading.setText("מכין את הקובץ…");
         uploading.setVisibility(View.VISIBLE);
+        long size = local != null ? local.length() : knownSize;
+        if (size > Api.CHUNK_FROM) {
+            uploadBig(uri, local, name, mime, caption, size);
+            return;
+        }
         new Thread(() -> {
             File f = local;
             if (f == null) {
@@ -503,19 +512,23 @@ public class ChatPage extends Page {
                     while ((n = in.read(buf)) > 0) {
                         out.write(buf, 0, n);
                         copied += n;
-                        if (copied > MAX_BYTES) throw new java.io.IOException("big");
+                        if (copied > maxBytes) throw new java.io.IOException("big");
                     }
                 } catch (Exception e) {
                     f.delete();
-                    boolean big = copied > MAX_BYTES;
+                    boolean big = copied > maxBytes;
                     h.post(() -> {
                         uploading.setVisibility(View.GONE);
-                        Toast.makeText(a, big ? "הקובץ גדול מדי (עד 50MB)" : "לא ניתן לקרוא את הקובץ", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(a, big ? "הקובץ גדול מדי (עד " + sizeLabel(maxBytes) + ")" : "לא ניתן לקרוא את הקובץ", Toast.LENGTH_SHORT).show();
                     });
                     return;
                 }
             }
             final File file = f;
+            if (file.length() > Api.CHUNK_FROM) { // the phone did not tell the size in advance
+                h.post(() -> uploadBig(null, file, name, mime, caption, file.length()));
+                return;
+            }
             byte[] thumb = ChatMedia.thumbFor(file, mime);
             String meta = ChatMedia.metaFor(file, mime);
             java.util.Map<String, String> fields = new java.util.HashMap<>();
@@ -535,6 +548,37 @@ public class ChatPage extends Page {
                             }
                             if (!caption.isEmpty() && caption.equals(input.getText().toString().trim())) input.setText("");
                             Toast.makeText(a, label + " נשלח" + (label.equals("ההקלטה") || label.equals("התמונה") ? "ה" : "") + " ✓", Toast.LENGTH_SHORT).show();
+                            load(true);
+                        });
+            });
+        }).start();
+    }
+
+    /** Big files: straight from the phone in parts, without copying them first. */
+    private void uploadBig(Uri uri, File local, String name, String mime, String caption, long size) {
+        String label = mime.startsWith("video/") ? "הסרטון" : "הקובץ";
+        new Thread(() -> {
+            byte[] thumb = local != null ? ChatMedia.thumbFor(local, mime) : ChatMedia.thumbForUri(a, uri, mime);
+            String meta = local != null ? ChatMedia.metaFor(local, mime) : ChatMedia.metaForUri(a, uri, mime);
+            java.util.Map<String, String> fields = new java.util.HashMap<>();
+            if (!caption.isEmpty()) fields.put("text", caption);
+            if (meta != null) fields.put("meta", meta);
+            Api.Source src = local != null ? () -> new java.io.FileInputStream(local) : () -> a.getContentResolver().openInputStream(uri);
+            h.post(() -> {
+                uploading.setText("שולח את " + label + " (" + sizeLabel(size) + ")…");
+                a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                Api.uploadChunked(src, size, name, mime, fields, thumb,
+                        p -> uploading.setText("שולח את " + label + " (" + sizeLabel(size) + ")…  " + p + "%  ·  השאירו את המסך פתוח"),
+                        r -> {
+                            a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            uploading.setVisibility(View.GONE);
+                            if (local != null) local.delete();
+                            if (!r.ok) {
+                                Toast.makeText(a, r.error, Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            if (!caption.isEmpty() && caption.equals(input.getText().toString().trim())) input.setText("");
+                            Toast.makeText(a, label + " נשלח ✓", Toast.LENGTH_SHORT).show();
                             load(true);
                         });
             });
@@ -661,7 +705,7 @@ public class ChatPage extends Page {
             return;
         }
         String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date());
-        upload(null, f, "הקלטה_" + stamp + ".m4a", "audio/mp4", "");
+        upload(null, f, "הקלטה_" + stamp + ".m4a", "audio/mp4", "", f.length());
     }
 
     @Override
