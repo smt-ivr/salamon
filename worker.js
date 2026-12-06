@@ -9,6 +9,7 @@ import settingsJs from './client-settings.js';
 import adsJs from './client-ads.js';
 import userChatJs from './client-user-chat.js';
 import staffLinkJs from './client-staff-link.js';
+import chatRecorderJs from './client-chat-recorder.js';
 
 import v2Html from './v2/v2.html';
 import v2Css from './v2/v2.css';
@@ -47,6 +48,7 @@ const PUBLIC_FILES = {
     '/salamon/client-ads.js': [adsJs, JS],
     '/salamon/client-user-chat.js': [userChatJs, JS],
     '/salamon/client-staff-link.js': [staffLinkJs, JS],
+    '/salamon/client-chat-recorder.js': [chatRecorderJs, JS],
     '/salamon/client-v2-link.js': [v2LinkJs, JS],
     '/salamon/client-app-promo.js': [appPromoJs, JS],
 };
