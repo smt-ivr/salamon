@@ -48,6 +48,13 @@
             </intent-filter>
         </activity>
 
+        <!-- the camera saves photos / videos for the support chat into the app's private cache -->
+        <provider
+            android:name=".CaptureProvider"
+            android:authorities="uk.smti.salamon.capture"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".PageActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"

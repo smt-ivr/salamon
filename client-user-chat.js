@@ -8,7 +8,7 @@ const POLL_CLOSED_MS = 12000;
 const PRESENCE_MS = 30000;
 const LOGO_URL = 'https://smt-tel-manager.netlify.app/salamon-logo.png';
 const MAX_LEN = 2000;
-const MAX_FILE = 20 * 1024 * 1024;
+const MAX_FILE = 50 * 1024 * 1024;
 const EMOJIS = ['😊', '🙏', '👍', '❤️', '😂', '🙂', '😅', '🤔', '😮', '😢', '🎉', '✅', '❌', '🔥', '👏', '💪', '📞', '🎧', '⏳', '📩', '🙌', '😉', '🤝', '⭐'];
 const TOPICS = ['יש לי בעיה עם הצינתוקים', 'שאלה על החשבון שלי', 'בעיה בהשמעת הודעות', 'משהו אחר'];
 

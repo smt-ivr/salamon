@@ -42,6 +42,16 @@ public class WebActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> fileCb;
+    private android.view.View fullView;
+    private WebChromeClient.CustomViewCallback fullCb;
+
+    private void hideFull() {
+        if (fullView == null) return;
+        ((android.view.ViewGroup) getWindow().getDecorView()).removeView(fullView);
+        fullView = null;
+        if (fullCb != null) fullCb.onCustomViewHidden();
+        fullCb = null;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -56,6 +66,24 @@ public class WebActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString().replace("; wv)", ")") + " " + Api.userAgent());
         CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        // files from the chat (and anything the site saves): Android's download manager, with the same sign-in cookie
+        web.setDownloadListener((url, ua, disposition, mime, length) -> {
+            try {
+                String name = android.webkit.URLUtil.guessFileName(url, disposition, mime);
+                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url));
+                String cookie = CookieManager.getInstance().getCookie(url);
+                if (cookie != null) r.addRequestHeader("Cookie", cookie);
+                r.addRequestHeader("User-Agent", ua);
+                r.setTitle(name);
+                r.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                r.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                ((android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+                android.widget.Toast.makeText(this, "מוריד את הקובץ… תופיע התראה כשיסתיים", android.widget.Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                android.widget.Toast.makeText(this, "לא ניתן להוריד את הקובץ", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -76,6 +104,20 @@ public class WebActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
                     }
                 });
+            }
+
+            // full-screen video (the video player's full-screen button)
+            @Override
+            public void onShowCustomView(android.view.View view, CustomViewCallback cb) {
+                if (fullView != null) { cb.onCustomViewHidden(); return; }
+                fullView = view;
+                fullCb = cb;
+                ((android.view.ViewGroup) getWindow().getDecorView()).addView(view, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            }
+
+            @Override
+            public void onHideCustomView() {
+                hideFull();
             }
 
             @Override
@@ -132,6 +174,7 @@ public class WebActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (fullView != null) { hideFull(); return; }
         String cur = web.getUrl();
         if (web.canGoBack() && (cur == null || !cur.contains("/salamon/admin"))) web.goBack();
         else if (admin) finish();

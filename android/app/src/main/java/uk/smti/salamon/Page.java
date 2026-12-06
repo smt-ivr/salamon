@@ -29,6 +29,10 @@ public abstract class Page {
     public void onActivityResult(int code, int result, android.content.Intent data) {
     }
 
+    /** Answer to a runtime permission request (microphone…). */
+    public void onPermissionResult(int code, boolean granted) {
+    }
+
     /** true = handled the back button. */
     public boolean onBack() {
         return false;

@@ -114,26 +114,81 @@ public final class Api {
 
     /** Any file to a multipart endpoint (chat attachments): the user's token + extra fields + "file". */
     public static void uploadTo(String path, File file, String fileName, String mime, java.util.Map<String, String> fields, Callback cb) {
+        uploadTo(path, file, fileName, mime, fields, null, null, cb);
+    }
+
+    /** Upload progress, 0..100, on the UI thread. */
+    public interface Progress {
+        void at(int percent);
+    }
+
+    /**
+     * Streams the file to the server (no full copy in memory), with an optional preview picture ("thumb", JPEG)
+     * and progress reports. Big videos work too.
+     */
+    public static void uploadTo(String path, File file, String fileName, String mime, java.util.Map<String, String> fields,
+                                byte[] thumbJpeg, Progress progress, Callback cb) {
         pool.execute(() -> {
             String boundary = "----salamon" + System.currentTimeMillis();
+            HttpURLConnection c = null;
             try {
-                ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                DataOutputStream out = new DataOutputStream(buf);
-                field(out, boundary, "userToken", Store.token());
-                if (fields != null) for (java.util.Map.Entry<String, String> e : fields.entrySet()) field(out, boundary, e.getKey(), e.getValue());
-                out.writeBytes("--" + boundary + "\r\n");
-                out.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName.replace("\"", "") + "\"\r\n").getBytes(StandardCharsets.UTF_8));
-                out.writeBytes("Content-Type: " + mime + "\r\n\r\n");
-                try (InputStream in = new FileInputStream(file)) {
-                    byte[] b = new byte[8192];
-                    int n;
-                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                ByteArrayOutputStream head = new ByteArrayOutputStream();
+                DataOutputStream h = new DataOutputStream(head);
+                field(h, boundary, "userToken", Store.token());
+                if (fields != null) for (java.util.Map.Entry<String, String> e : fields.entrySet()) field(h, boundary, e.getKey(), e.getValue());
+                if (thumbJpeg != null && thumbJpeg.length > 0) {
+                    h.writeBytes("--" + boundary + "\r\n");
+                    h.writeBytes("Content-Disposition: form-data; name=\"thumb\"; filename=\"thumb.jpg\"\r\n");
+                    h.writeBytes("Content-Type: image/jpeg\r\n\r\n");
+                    h.write(thumbJpeg);
+                    h.writeBytes("\r\n");
                 }
-                out.writeBytes("\r\n--" + boundary + "--\r\n");
-                out.flush();
-                deliver(cb, request("POST", path, buf.toByteArray(), "multipart/form-data; boundary=" + boundary));
+                h.writeBytes("--" + boundary + "\r\n");
+                h.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName.replace("\"", "").replace("\r", "").replace("\n", "") + "\"\r\n").getBytes(StandardCharsets.UTF_8));
+                h.writeBytes("Content-Type: " + mime + "\r\n\r\n");
+                h.flush();
+                byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+                long total = head.size() + file.length() + tail.length;
+
+                c = (HttpURLConnection) new URL(path.startsWith("http") ? path : BASE + path).openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(120000);
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(total);
+                c.setRequestProperty("User-Agent", userAgent());
+                c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                long sent = 0;
+                int last = -1;
+                try (OutputStream o = c.getOutputStream(); InputStream in = new FileInputStream(file)) {
+                    head.writeTo(o);
+                    sent += head.size();
+                    byte[] b = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(b)) > 0) {
+                        o.write(b, 0, n);
+                        sent += n;
+                        int pct = (int) (sent * 100 / total);
+                        if (progress != null && pct != last) {
+                            last = pct;
+                            final int p = Math.min(99, pct);
+                            main.post(() -> progress.at(p));
+                        }
+                    }
+                    o.write(tail);
+                }
+                int status = c.getResponseCode();
+                InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                String text = in == null ? "" : readAll(in);
+                JSONObject data;
+                try { data = text.isEmpty() ? new JSONObject() : new JSONObject(text); } catch (Exception e) { data = new JSONObject(); }
+                boolean ok = status >= 200 && status < 300 && data.optBoolean("success", true);
+                deliver(cb, new Result(ok, status, data, ok ? null : data.optString("error", status == 413 ? "הקובץ גדול מדי" : "ההעלאה נכשלה")));
             } catch (Exception e) {
-                deliver(cb, new Result(false, 0, null, "ההעלאה נכשלה"));
+                deliver(cb, new Result(false, 0, null, "ההעלאה נכשלה. בדקו את החיבור לאינטרנט ונסו שוב"));
+            } finally {
+                if (c != null) c.disconnect();
             }
         });
     }

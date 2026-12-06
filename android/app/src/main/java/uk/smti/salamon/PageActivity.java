@@ -141,5 +141,6 @@ public class PageActivity extends BaseActivity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (page instanceof SettingsPage) ((SettingsPage) page).refresh();
+        page.onPermissionResult(code, res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
     }
 }

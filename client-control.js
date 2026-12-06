@@ -1424,7 +1424,7 @@ async function refreshThread(silent = true) {
     if (msgs.some(m => m.sender === 'user' && !m.is_read)) api('/admin/chat/read', { targetPhone: phone }).then(() => loadConvs(true));
 }
 
-const MAX_CHAT_FILE = 20 * 1024 * 1024;
+const MAX_CHAT_FILE = 50 * 1024 * 1024;
 
 // ---------- קבצים בצ'אט ----------
 // הקובץ נטען ישירות מהקישור שהשרת נותן (לא דרך הזיכרון של הדף), כך שגם סינון כמו נטפרי רואה ומעביר אותו כרגיל.
