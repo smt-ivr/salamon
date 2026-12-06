@@ -193,6 +193,120 @@ public final class Api {
         });
     }
 
+    /** Opens the bytes of the file being sent (a file chosen on the phone, or one the app made). */
+    public interface Source {
+        InputStream open() throws Exception;
+    }
+
+    /** Files above this size go up in parts (Cloudflare limits one request to ~100MB). */
+    public static final long CHUNK_FROM = 90L * 1024 * 1024;
+
+    /**
+     * Big files (up to a few GB): sent in parts of 20MB, read straight from the phone (no copy first),
+     * each part retried if the connection drops. Same result as uploadTo("/chat/send-file").
+     */
+    public static void uploadChunked(Source src, long size, String fileName, String mime, java.util.Map<String, String> fields,
+                                     byte[] thumbJpeg, Progress progress, Callback cb) {
+        pool.execute(() -> {
+            String uploadId = null;
+            try {
+                JSONObject start = new JSONObject();
+                start.put("userToken", Store.token());
+                start.put("name", fileName);
+                start.put("type", mime);
+                start.put("size", size);
+                Result st = request("POST", "/chat/upload/start", start.toString().getBytes(StandardCharsets.UTF_8), "application/json");
+                if (!st.ok) { deliver(cb, st); return; }
+                uploadId = st.data.optString("uploadId");
+                long partSize = st.data.optLong("partSize", 20L * 1024 * 1024);
+                int total = (int) ((size + partSize - 1) / partSize);
+                org.json.JSONArray parts = new org.json.JSONArray();
+                byte[] buf = new byte[(int) Math.min(partSize, size)];
+                try (InputStream in = src.open()) {
+                    for (int n = 1; n <= total; n++) {
+                        int want = (int) Math.min(partSize, size - partSize * (n - 1));
+                        int got = 0;
+                        while (got < want) {
+                            int r = in.read(buf, got, want - got);
+                            if (r < 0) throw new java.io.EOFException();
+                            got += r;
+                        }
+                        Result pr = null;
+                        for (int tries = 0; tries < 4; tries++) {
+                            pr = sendPart(uploadId, n, buf, want);
+                            if (pr.ok || pr.status == 401 || pr.status == 403 || pr.status == 404 || pr.status == 413) break;
+                            try { Thread.sleep(1500L * (tries + 1)); } catch (InterruptedException ignored) { }
+                        }
+                        if (pr == null || !pr.ok) { abortUpload(uploadId); deliver(cb, pr != null && pr.error != null ? pr : new Result(false, 0, null, "ההעלאה נקטעה")); return; }
+                        parts.put(pr.data.optJSONObject("part"));
+                        final int pct = (int) ((long) n * 100 / total);
+                        if (progress != null) main.post(() -> progress.at(Math.min(99, pct)));
+                    }
+                }
+                String boundary = "----salamon" + System.currentTimeMillis();
+                ByteArrayOutputStream buf2 = new ByteArrayOutputStream();
+                DataOutputStream out = new DataOutputStream(buf2);
+                field(out, boundary, "userToken", Store.token());
+                field(out, boundary, "uploadId", uploadId);
+                field(out, boundary, "parts", parts.toString());
+                if (fields != null) for (java.util.Map.Entry<String, String> e : fields.entrySet()) field(out, boundary, e.getKey(), e.getValue());
+                if (thumbJpeg != null && thumbJpeg.length > 0) {
+                    out.writeBytes("--" + boundary + "\r\n");
+                    out.writeBytes("Content-Disposition: form-data; name=\"thumb\"; filename=\"thumb.jpg\"\r\n");
+                    out.writeBytes("Content-Type: image/jpeg\r\n\r\n");
+                    out.write(thumbJpeg);
+                    out.writeBytes("\r\n");
+                }
+                out.writeBytes("--" + boundary + "--\r\n");
+                out.flush();
+                deliver(cb, request("POST", "/chat/upload/complete", buf2.toByteArray(), "multipart/form-data; boundary=" + boundary));
+            } catch (Exception e) {
+                if (uploadId != null) abortUpload(uploadId);
+                deliver(cb, new Result(false, 0, null, "ההעלאה נכשלה. בדקו את החיבור לאינטרנט ונסו שוב"));
+            }
+        });
+    }
+
+    private static Result sendPart(String uploadId, int n, byte[] data, int len) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(BASE + "/chat/upload/part?u=" + URLEncoder.encode(uploadId, "UTF-8") + "&n=" + n).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(120000);
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(len);
+            c.setRequestProperty("User-Agent", userAgent());
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            c.setRequestProperty("X-User-Token", Store.token());
+            try (OutputStream o = c.getOutputStream()) {
+                o.write(data, 0, len);
+            }
+            int status = c.getResponseCode();
+            InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+            String text = in == null ? "" : readAll(in);
+            JSONObject d;
+            try { d = text.isEmpty() ? new JSONObject() : new JSONObject(text); } catch (Exception e) { d = new JSONObject(); }
+            boolean ok = status >= 200 && status < 300 && d.optBoolean("success", false);
+            return new Result(ok, status, d, ok ? null : d.optString("error", "ההעלאה נקטעה"));
+        } catch (Exception e) {
+            return new Result(false, 0, null, "ההעלאה נקטעה. בדקו את החיבור לאינטרנט ונסו שוב");
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static void abortUpload(String uploadId) {
+        try {
+            JSONObject b = new JSONObject();
+            b.put("userToken", Store.token());
+            b.put("uploadId", uploadId);
+            request("POST", "/chat/upload/abort", b.toString().getBytes(StandardCharsets.UTF_8), "application/json");
+        } catch (Exception ignored) {
+        }
+    }
+
     private static void field(DataOutputStream out, String boundary, String name, String value) throws Exception {
         out.writeBytes("--" + boundary + "\r\n");
         out.writeBytes("Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n");

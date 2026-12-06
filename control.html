@@ -277,6 +277,7 @@
                                 <div class="spacer"></div>
                                 <button class="icon-btn" data-action="thread-pin" id="thread-pin" title="הצמדה לראש הרשימה"><i class="fa-solid fa-thumbtack"></i></button>
                                 <button class="icon-btn" data-action="thread-note" title="הערה פנימית"><i class="fa-regular fa-note-sticky"></i></button>
+                                <button class="icon-btn" data-action="thread-filesize" title="גודל קבצים ללקוח הזה (החרגה)"><i class="fa-solid fa-file-arrow-up"></i></button>
                                 <div class="pop-wrap">
                                     <button class="icon-btn" data-action="toggle-thread-menu" title="עוד פעולות"><i class="fa-solid fa-ellipsis-vertical"></i></button>
                                     <div class="popover menu-panel" id="thread-menu" hidden>
@@ -557,6 +558,7 @@
                             <div class="card-head"><h3><i class="fa-solid fa-file-shield"></i> גישה לקבצים בצ'אט</h3><span class="sub">נשמר אוטומטית</span></div>
                             <div class="setting-group" style="border:none; border-radius:0;">
                                 <div class="setting"><div class="s-text"><div class="s-title">גישה לפי חיבור (מומלץ, כמו גוגל)</div><div class="s-desc">לכל קובץ קישור קבוע, וכל פתיחה נבדקת מול החיבור של מי שפותח. קישור שהועבר למישהו אחר לא ייפתח אצלו. כשכבוי: קישור חתום עם טוקן, שעובד אצל כל מי שמחזיק בו עד שהוא פג (כמה שעות; לקובץ מוגבל 15 דקות).</div></div><label class="switch"><input type="checkbox" id="pv-file-cookie" data-setting="file_access_cookie"><span></span></label></div>
+                                <div class="setting"><div class="s-text"><div class="s-title">גודל קובץ מרבי שלקוח יכול לשלוח (MB)</div><div class="s-desc">לכל הלקוחות, עד 5120 (5GB). קבצים גדולים עולים בחלקים. ללקוח מסוים אפשר לתת יותר: בשיחה איתו, כפתור <i class="fa-solid fa-file-arrow-up"></i> למעלה. אתה עצמך יכול לשלוח עד 5GB.</div></div><div class="row" style="gap:6px;flex-wrap:nowrap;"><input type="number" id="fs-max" class="input ltr" min="1" max="5120" style="width:100px;"><button type="button" class="btn btn-sm btn-primary" data-action="fs-save">שמירה</button></div></div>
                             </div>
                         </div>
 

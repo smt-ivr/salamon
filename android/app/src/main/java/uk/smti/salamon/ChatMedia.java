@@ -354,6 +354,42 @@ public final class ChatMedia {
         }
     }
 
+    /** Preview of a big video chosen on the phone (read in place, not copied). */
+    public static byte[] thumbForUri(Context ctx, Uri uri, String mime) {
+        if (!mime.startsWith("video/")) return null;
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(ctx, uri);
+            Bitmap b = r.getFrameAtTime(1_000_000);
+            if (b == null) return null;
+            int max = Math.max(b.getWidth(), b.getHeight());
+            if (max > 640) b = Bitmap.createScaledBitmap(b, b.getWidth() * 640 / max, b.getHeight() * 640 / max, true);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 70, out);
+            return out.size() < 380 * 1024 ? out.toByteArray() : null;
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            try { r.release(); } catch (Exception ignored) { }
+        }
+    }
+
+    public static String metaForUri(Context ctx, Uri uri, String mime) {
+        if (!mime.startsWith("video/") && !mime.startsWith("audio/")) return null;
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(ctx, uri);
+            org.json.JSONObject m = new org.json.JSONObject();
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (d != null) m.put("duration", Long.parseLong(d) / 1000.0);
+            return m.length() == 0 ? null : m.toString();
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            try { r.release(); } catch (Exception ignored) { }
+        }
+    }
+
     /** {"w","h","duration"} for the server, like the website sends. */
     public static String metaFor(File f, String mime) {
         try {

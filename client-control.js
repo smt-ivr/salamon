@@ -228,7 +228,56 @@ async function api(path, body = {}, auth = 'admin', method = 'POST') {
     return { ok, status: res.status, data, error: data.error || data.message || (ok ? '' : `שגיאה (${res.status})`) };
 }
 
+// קבצים גדולים (מעל ~90MB) עולים בחלקים של 20MB: כל חלק בבקשה נפרדת, עם ניסיון חוזר כשהחיבור נקטע.
+// auth: { userToken } או { adminToken, targetPhone }. מחזיר { ok, status, data } כמו שליחה רגילה
+const CHUNK_FROM = 90 * 1024 * 1024;
+async function chunkedUpload(base, auth, file, fields, onProgress) {
+    const post = async (p, body) => {
+        try {
+            const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            let d = {}; try { d = await r.json(); } catch (e) {}
+            return { ok: r.ok && d.success !== false, status: r.status, data: d };
+        } catch (e) { return { ok: false, status: 0, data: { error: 'אין תקשורת עם השרת' } }; }
+    };
+    const st = await post('/chat/upload/start', { ...auth, name: file.name, type: file.type, size: file.size });
+    if (!st.ok) return st;
+    const { uploadId, partSize, parts: total } = st.data;
+    const headers = auth.adminToken ? { 'X-Admin-Token': auth.adminToken } : { 'X-User-Token': auth.userToken };
+    const parts = [];
+    for (let n = 1; n <= total; n++) {
+        const blob = file.slice((n - 1) * partSize, Math.min(file.size, n * partSize));
+        let part = null;
+        for (let tries = 0; !part; tries++) {
+            try {
+                const res = await fetch(`${base}/chat/upload/part?u=${encodeURIComponent(uploadId)}&n=${n}`, { method: 'POST', headers, body: blob });
+                let d = {}; try { d = await res.json(); } catch (e) {}
+                if (res.ok && d.success) { part = d.part; break; }
+                if ([401, 403, 404, 413].includes(res.status)) return { ok: false, status: res.status, data: d };
+            } catch (e) {}
+            if (tries >= 3) { post('/chat/upload/abort', { ...auth, uploadId }); return { ok: false, status: 0, data: { error: 'ההעלאה נקטעה. בדקו את החיבור ונסו שוב.' } }; }
+            await new Promise(r => setTimeout(r, 1500 * (tries + 1)));
+        }
+        parts.push(part);
+        if (onProgress) onProgress(Math.round(n / total * 100));
+    }
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ ...auth, ...fields, uploadId, parts: JSON.stringify(parts) })) if (v !== undefined && v !== null) fd.append(k, v);
+    try {
+        const res = await fetch(base + '/chat/upload/complete', { method: 'POST', body: fd });
+        let d = {}; try { d = await res.json(); } catch (e) {}
+        return { ok: res.ok && d.success !== false, status: res.status, data: d };
+    } catch (e) { return { ok: false, status: 0, data: { error: 'אין תקשורת עם השרת' } }; }
+}
+function sizeLabel(bytes) {
+    return bytes >= 1024 * 1024 * 1024 ? `${Math.round(bytes / 1073741824 * 10) / 10}GB` : `${Math.round(bytes / 1048576)}MB`;
+}
+
 async function apiUpload(path, file, fields = {}) {
+    if (file.size > CHUNK_FROM) {
+        const r = await chunkedUpload(API_BASE_URL, { adminToken: S.adminToken, targetPhone: fields.targetPhone }, file, fields, pct => { if (pct < 100 && pct % 10 === 0) toast(`מעלה את הקובץ… ${pct}%`, 'info'); });
+        if (r.status === 401 && S.mode === 'admin') sessionExpired();
+        return { ...r, error: r.data.error || r.data.message || (r.ok ? '' : `שגיאה (${r.status})`) };
+    }
     const fd = new FormData();
     fd.append('adminToken', S.adminToken);
     for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, v);
@@ -1424,7 +1473,8 @@ async function refreshThread(silent = true) {
     if (msgs.some(m => m.sender === 'user' && !m.is_read)) api('/admin/chat/read', { targetPhone: phone }).then(() => loadConvs(true));
 }
 
-const MAX_CHAT_FILE = 50 * 1024 * 1024;
+// קובץ שהמנהל שולח: עד 5GB (מעל 90MB עולה בחלקים)
+const MAX_CHAT_FILE = 5120 * 1024 * 1024;
 
 // ---------- קבצים בצ'אט ----------
 // הקובץ נטען ישירות מהקישור שהשרת נותן (לא דרך הזיכרון של הדף), כך שגם סינון כמו נטפרי רואה ומעביר אותו כרגיל.
@@ -1840,7 +1890,7 @@ async function editFileLimits(id) {
 }
 
 function setAttach(file) {
-    if (file && file.size > MAX_CHAT_FILE) { toast(`הקובץ גדול מדי (עד ${MAX_CHAT_FILE / 1024 / 1024}MB)`, 'bad'); file = null; }
+    if (file && file.size > MAX_CHAT_FILE) { toast(`הקובץ גדול מדי (עד ${sizeLabel(MAX_CHAT_FILE)})`, 'bad'); file = null; }
     S.attach = file || null;
     $('#attach-bar').hidden = !S.attach;
     $('#composer-file').value = '';
@@ -2204,6 +2254,36 @@ function fillSettings(s) {
     $('#pv-typing').checked = s.admin_show_typing !== '0';
     $('#pv-receipts').checked = s.admin_show_read_receipts !== '0';
     $('#pv-file-cookie').checked = s.file_access_cookie !== '0';
+    if ($('#fs-max')) { $('#fs-max').value = s.chat_user_max_mb || 50; $('#fs-max').max = s.hard_max_mb || 5120; }
+}
+
+// גודל קובץ מרבי שלקוח יכול לשלוח (ברירת מחדל לכולם)
+async function saveFileSize() {
+    const mb = Math.round(Number($('#fs-max').value));
+    if (!(mb >= 1)) { toast('יש להזין מספר MB', 'bad'); return; }
+    const r = await api('/admin/settings', { settings: { chat_user_max_mb: mb } });
+    if (!r.ok) { toast(r.error || 'שגיאה בשמירה', 'bad'); return; }
+    fillSettings(r.data.settings);
+    toast(`לקוחות יוכלו לשלוח קבצים עד ${sizeLabel(Number(r.data.settings.chat_user_max_mb) * 1048576)}`);
+}
+
+// החרגה ללקוח הפתוח: גודל קובץ מרבי משלו
+async function editThreadFileSize() {
+    if (!S.thread) return;
+    const own = S.thread.thread.maxFileMb;
+    const def = Number((S.chatSettings && S.chatSettings.chat_user_max_mb) || 50);
+    const r = await dialog({
+        title: 'גודל קבצים ללקוח הזה',
+        text: `ברירת המחדל לכל הלקוחות: ${sizeLabel(def * 1048576)} (משנים בהגדרות). כאן אפשר לתת ללקוח הזה מגבלה משלו, עד 5GB. הכניסו מספר ב-MB (1024 = 1GB).`,
+        icon: 'info',
+        input: { value: own ? String(own) : '', placeholder: 'למשל 2048' },
+        buttons: [{ label: 'ביטול' }, ...(own ? [{ label: 'חזרה לברירת המחדל', value: 'clear', cls: 'btn-danger' }] : []), { label: 'שמירה', value: 'ok', cls: 'btn-primary' }],
+    });
+    if (!r) return;
+    if (r.value === 'clear') { updateThreadMeta({ maxFileMb: null }, 'הלקוח חזר לגודל ברירת המחדל'); return; }
+    const mb = Math.round(Number(String(r.input || '').replace(/[^\d.]/g, '')));
+    if (!(mb >= 1)) { toast('יש להזין מספר MB', 'bad'); return; }
+    updateThreadMeta({ maxFileMb: Math.min(5120, mb) }, `הלקוח יוכל לשלוח קבצים עד ${sizeLabel(Math.min(5120, mb) * 1048576)}`);
 }
 
 async function saveChatSettings(e) {
@@ -4534,6 +4614,8 @@ const ACTIONS = {
     'thread-pin': () => updateThreadMeta({ pinned: !(S.thread && S.thread.thread.pinned) }, S.thread && S.thread.thread.pinned ? 'ההצמדה בוטלה' : 'השיחה הוצמדה'),
     'thread-archive': () => { closePopovers(); const on = !(S.thread && S.thread.thread.archived); updateThreadMeta({ archived: on }, on ? 'השיחה הועברה לארכיון' : 'השיחה הוחזרה מהארכיון'); },
     'thread-note': () => { closePopovers(); editThreadNote(); },
+    'thread-filesize': () => { closePopovers(); editThreadFileSize(); },
+    'fs-save': () => saveFileSize(),
     'thread-unread': () => { closePopovers(); markThreadUnread(); },
     'thread-activity': () => { closePopovers(); const p = S.activePhone; openUser(p).then(() => switchUserTab('activity')); switchUserTab('activity'); },
     'toggle-thread-menu': () => togglePopover('thread-menu'),
