@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="/salamon/control.css">
+    <script src="/salamon/client-chat-recorder.js" defer></script>
     <script src="/salamon/client-control.js" defer></script>
 </head>
 <body>
@@ -312,6 +313,9 @@
                             <form class="composer" id="composer" hidden>
                                 <button type="button" class="icon-btn" data-action="attach-file" title="צירוף קובץ (אפשר גם להדביק או לגרור)" aria-label="צירוף קובץ"><i class="fa-solid fa-paperclip"></i></button>
                                 <input type="file" id="composer-file" hidden>
+                                <button type="button" class="icon-btn" data-action="attach-camera" title="צילום תמונה או סרטון" aria-label="צילום"><i class="fa-solid fa-camera"></i></button>
+                                <input type="file" id="composer-cam" accept="image/*,video/*" capture="environment" hidden>
+                                <button type="button" class="icon-btn" data-action="record-voice" title="הקלטה קולית ושליחה" aria-label="הקלטה קולית"><i class="fa-solid fa-microphone"></i></button>
                                 <textarea class="input" id="composer-input" placeholder="כתוב תשובה… (Enter לשליחה, Shift+Enter לשורה חדשה)"></textarea>
                                 <div class="pop-wrap">
                                     <button type="button" class="icon-btn" data-action="toggle-qr" title="תשובות מהירות"><i class="fa-solid fa-bolt"></i></button>

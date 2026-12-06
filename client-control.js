@@ -4571,6 +4571,8 @@ const ACTIONS = {
 
     'open-conv': el => { closePopovers(); openConv(el.dataset.phone); },
     'attach-file': () => $('#composer-file').click(),
+    'attach-camera': () => $('#composer-cam').click(),
+    'record-voice': () => window.ChatRecorder && ChatRecorder.start({ onDone: file => { setAttach(file); if (S.attach) sendMsg(); }, onError: msg => toast(msg, 'bad') }),
     'attach-cancel': () => setAttach(null),
     'chat-filter': el => { S.chatFilter = el.dataset.filter; renderConvs(); },
     'toggle-qr': () => { if (togglePopover('qr-panel')) renderQuickReplies(); },
@@ -4830,6 +4832,7 @@ function bindEvents() {
     composer.addEventListener('blur', () => sendTyping(false));
     composer.addEventListener('paste', e => { const f = [...((e.clipboardData && e.clipboardData.files) || [])][0]; if (f) { e.preventDefault(); setAttach(f); } });
     $('#composer-file').addEventListener('change', e => setAttach(e.target.files && e.target.files[0]));
+    $('#composer-cam').addEventListener('change', e => { setAttach(e.target.files && e.target.files[0]); e.target.value = ''; });
     $('#attach-views').addEventListener('change', syncAttachOpts);
     $('#attach-expiry').addEventListener('change', syncAttachOpts);
     $('#thread-msgs').addEventListener('click', e => {

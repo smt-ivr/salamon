@@ -27,6 +27,9 @@ function shell() {
                     <textarea class="c-input" id="c-input" rows="1" maxlength="${MAX_LEN}" placeholder="הקלד הודעה" aria-label="הודעה"></textarea>
                     <button class="icon-btn" data-act="c-attach" aria-label="צירוף קובץ" title="צירוף קובץ"><i class="fa-solid fa-paperclip"></i></button>
                     <input type="file" id="c-file" hidden>
+                    <button class="icon-btn" data-act="c-cam" aria-label="צילום תמונה או סרטון" title="צילום"><i class="fa-solid fa-camera"></i></button>
+                    <input type="file" id="c-cam" accept="image/*,video/*" capture="environment" hidden>
+                    <button class="icon-btn" data-act="c-mic" aria-label="הקלטה קולית" title="הקלטה קולית"><i class="fa-solid fa-microphone"></i></button>
                 </div>
                 <button class="c-send" id="c-send" data-act="c-send" aria-label="שליחה" disabled><i class="fa-solid fa-paper-plane"></i></button>
             </div>
@@ -36,6 +39,7 @@ function shell() {
     input.addEventListener('input', () => { grow(); sendState(); if (input.value.trim()) typing(true); });
     input.addEventListener('paste', e => { const f = [...((e.clipboardData && e.clipboardData.files) || [])][0]; if (f) { e.preventDefault(); attach(f); } });
     $('#c-file').addEventListener('change', e => attach(e.target.files && e.target.files[0]));
+    $('#c-cam').addEventListener('change', e => { attach(e.target.files && e.target.files[0]); e.target.value = ''; });
     const chat = C.root.querySelector('.chat');
     chat.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); chat.classList.add('drag'); } });
     chat.addEventListener('dragleave', e => { if (!chat.contains(e.relatedTarget)) chat.classList.remove('drag'); });
@@ -686,6 +690,8 @@ Object.assign(App.actions, {
     'c-bottom': () => { const b = $('#c-scroll'); b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); },
     'c-reply-cancel': () => { C.replyTo = null; replyBar(); },
     'c-attach': () => $('#c-file').click(),
+    'c-cam': () => $('#c-cam').click(),
+    'c-mic': () => window.ChatRecorder && ChatRecorder.start({ onDone: file => { attach(file); if (C.attach) send(); }, onError: msg => App.toast(msg, 'bad') }),
     'c-attach-cancel': () => attach(null),
     'c-emoji': () => { C.emoji = !C.emoji; $('#c-emoji').hidden = !C.emoji; },
     'c-emoji-pick': el => { const i = $('#c-input'); i.setRangeText(el.dataset.e, i.selectionStart, i.selectionEnd, 'end'); i.focus(); $('#c-send').disabled = false; },

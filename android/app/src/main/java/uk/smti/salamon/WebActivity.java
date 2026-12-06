@@ -123,6 +123,18 @@ public class WebActivity extends Activity {
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 fileCb = cb;
+                // the "camera" button of the chat: open the camera straight away
+                if (p.isCaptureEnabled()) {
+                    boolean video = false, image = false;
+                    for (String t : p.getAcceptTypes()) { if (t != null && t.startsWith("video")) video = true; if (t != null && t.startsWith("image")) image = true; }
+                    if (video && image) {
+                        new android.app.AlertDialog.Builder(WebActivity.this)
+                                .setItems(new String[]{"📷 צילום תמונה", "🎬 צילום סרטון"}, (d, w) -> capture(w == 1))
+                                .setOnCancelListener(d -> { if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; } })
+                                .show();
+                    } else capture(video);
+                    return true;
+                }
                 try { startActivityForResult(p.createIntent(), 2); return true; } catch (Exception e) { fileCb = null; return false; }
             }
         });
@@ -164,8 +176,35 @@ public class WebActivity extends Activity {
         }
     }
 
+    private String captureName;
+
+    private void capture(boolean video) {
+        captureName = (video ? "video-" : "photo-") + System.currentTimeMillis() + (video ? ".mp4" : ".jpg");
+        new java.io.File(CaptureProvider.dir(this), captureName).delete();
+        Uri out = CaptureProvider.uriFor(captureName);
+        Intent i = new Intent(video ? android.provider.MediaStore.ACTION_VIDEO_CAPTURE : android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, out)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(android.content.ClipData.newRawUri("", out));
+        try {
+            startActivityForResult(i, 3);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "לא נמצאה מצלמה בטלפון", android.widget.Toast.LENGTH_SHORT).show();
+            if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; }
+        }
+    }
+
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == 3 && fileCb != null) {
+            java.io.File f = captureName == null ? null : new java.io.File(CaptureProvider.dir(this), captureName);
+            Uri[] picked = null;
+            if (result == RESULT_OK && f != null && f.length() > 0) picked = new Uri[]{CaptureProvider.uriFor(captureName)};
+            else if (result == RESULT_OK && data != null && data.getData() != null) picked = new Uri[]{data.getData()};
+            fileCb.onReceiveValue(picked);
+            fileCb = null;
+            return;
+        }
         if (code == 2 && fileCb != null) {
             fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCb = null;

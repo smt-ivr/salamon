@@ -669,6 +669,9 @@ function injectModal() {
                 <button type="button" class="sc-icon-btn" id="sc-emoji-btn" aria-label="אימוג׳י"><i class="fa-regular fa-face-smile"></i></button>
                 <button type="button" class="sc-icon-btn" id="sc-attach-btn" aria-label="צירוף קובץ" title="צירוף קובץ"><i class="fa-solid fa-paperclip"></i></button>
                 <input type="file" id="sc-file" hidden>
+                <button type="button" class="sc-icon-btn" id="sc-cam-btn" aria-label="צילום תמונה או סרטון" title="צילום"><i class="fa-solid fa-camera"></i></button>
+                <input type="file" id="sc-cam" accept="image/*,video/*" capture="environment" hidden>
+                <button type="button" class="sc-icon-btn" id="sc-mic-btn" aria-label="הקלטה קולית" title="הקלטה קולית"><i class="fa-solid fa-microphone"></i></button>
                 <div class="sc-field">
                     <textarea id="sc-input" rows="1" placeholder="הקלד הודעה…" maxlength="${MAX_LEN + 200}" aria-label="הודעה"></textarea>
                     <div class="sc-count" id="sc-count"></div>
@@ -1023,6 +1026,13 @@ function bind() {
     $('#sc-rb-cancel').addEventListener('click', () => { C.replyTo = null; renderReplyBar(); });
     $('#sc-attach-btn').addEventListener('click', () => $('#sc-file').click());
     $('#sc-file').addEventListener('change', e => setAttach(e.target.files && e.target.files[0]));
+    // צילום ישיר (בטלפון נפתחת המצלמה) והקלטה קולית ישירה
+    $('#sc-cam-btn').addEventListener('click', () => $('#sc-cam').click());
+    $('#sc-cam').addEventListener('change', e => { setAttach(e.target.files && e.target.files[0]); e.target.value = ''; });
+    $('#sc-mic-btn').addEventListener('click', () => window.ChatRecorder && ChatRecorder.start({
+        onDone: file => { setAttach(file); if (C.attach) send(); },
+        onError: msg => { if (typeof showToast === 'function') showToast(msg, 'error'); },
+    }));
     $('#sc-ab-cancel').addEventListener('click', () => setAttach(null));
     input.addEventListener('paste', e => {
         const f = [...(e.clipboardData && e.clipboardData.files || [])][0];
