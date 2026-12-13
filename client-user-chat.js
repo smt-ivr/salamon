@@ -303,6 +303,114 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user' }) {
         }
     }
 
+    // ---------- נגן הקלטות בתוך הבועה (כמו וואטסאפ) ----------
+    // נגן אחד לכל הצ'אט; הקובץ יורד פעם אחת (כמו הורדה רגילה) ומתנגן מהעותק שבזיכרון
+    const voiceFiles = new Map();
+    const voiceBlobs = new Map();
+    const VS = { key: '', audio: null, loading: false, pct: 0 };
+    const voiceEls = key => document.querySelectorAll(`.cf-voice[data-voice="${CSS.escape(key)}"]`);
+    function voiceHtml(f, key) {
+        const meta = f.meta || {};
+        const on = VS.key === key, a = on ? VS.audio : null;
+        const dur = a && isFinite(a.duration) && a.duration ? a.duration : meta.duration || 0;
+        const icon = on && VS.loading ? 'fa-circle-notch fa-spin' : a && !a.paused ? 'fa-pause' : 'fa-play';
+        const pos = a && dur ? Math.round(a.currentTime / dur * 1000) : 0;
+        const time = on && VS.loading && VS.pct ? `${VS.pct}%` : a && a.currentTime ? duration(a.currentTime) || '0:00' : duration(dur) || '0:00';
+        return `<div class="cf-voice" data-voice="${esc(key)}" dir="ltr"><button type="button" class="cf-vplay" data-vc="play" aria-label="השמעה"><i class="fa-solid ${icon}"></i></button><input type="range" class="cf-vbar" data-vc="seek" min="0" max="1000" value="${pos}" aria-label="מיקום"><small class="cf-vtime">${time}</small><button type="button" class="cf-vdl" data-vc="save" aria-label="שמירה" title="שמירה למכשיר"><i class="fa-solid fa-download"></i></button></div>`;
+    }
+    function voicePaint(key) {
+        const f = voiceFiles.get(key);
+        if (!f) return;
+        voiceEls(key).forEach(el => {
+            const tmp = document.createElement('div'); tmp.innerHTML = voiceHtml(f, key);
+            const n = tmp.firstChild;
+            el.querySelector('.cf-vplay').innerHTML = n.querySelector('.cf-vplay').innerHTML;
+            el.querySelector('.cf-vtime').textContent = n.querySelector('.cf-vtime').textContent;
+            const bar = el.querySelector('.cf-vbar');
+            if (document.activeElement !== bar) bar.value = n.querySelector('.cf-vbar').value;
+            el.classList.toggle('on', VS.key === key);
+        });
+    }
+    function voiceStop() {
+        const k = VS.key;
+        if (VS.audio) { VS.audio.pause(); VS.audio.removeAttribute('src'); VS.audio.load(); }
+        VS.key = ''; VS.audio = null; VS.loading = false; VS.pct = 0;
+        if (k) voicePaint(k);
+    }
+    async function voiceBlob(key, f) {
+        if (voiceBlobs.has(key)) return voiceBlobs.get(key);
+        const url = await linkFor(key, f);
+        try {
+            const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'dl=1');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const total = Number(r.headers.get('content-length')) || f.size || 0;
+            const parts = []; let got = 0;
+            if (r.body && total) {
+                const rd = r.body.getReader();
+                for (;;) {
+                    const { done, value } = await rd.read();
+                    if (done) break;
+                    parts.push(value); got += value.length;
+                    if (VS.key === key) { VS.pct = Math.min(99, Math.floor(got * 100 / total)); voicePaint(key); }
+                }
+            } else parts.push(await r.blob());
+            const b = new Blob(parts, { type: f.type || '' });
+            if (!b.size) throw new Error('empty');
+            const u = URL.createObjectURL(b);
+            voiceBlobs.set(key, u);
+            return u;
+        } catch (e) { return url; } // ההורדה נכשלה: מנסים הזרמה רגילה
+    }
+    async function voicePlay(key) {
+        const f = voiceFiles.get(key);
+        if (!f) return;
+        if (VS.key === key && VS.audio) { if (VS.audio.paused) VS.audio.play().catch(() => {}); else VS.audio.pause(); return; }
+        if (VS.key === key && VS.loading) return;
+        voiceStop();
+        document.querySelectorAll('video, audio').forEach(m => { if (!m.paused) m.pause(); });
+        VS.key = key; VS.loading = true; voicePaint(key);
+        let src;
+        try { src = await voiceBlob(key, f); } catch (e) { if (VS.key === key) voiceStop(); toast(e.message || 'לא ניתן להשמיע את ההקלטה'); return; }
+        if (VS.key !== key) return;
+        const a = new Audio();
+        VS.audio = a;
+        const paint = () => { if (VS.audio === a) voicePaint(key); };
+        ['play', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange'].forEach(ev => a.addEventListener(ev, paint));
+        a.addEventListener('playing', () => { if (VS.audio === a) { VS.loading = false; paint(); } });
+        a.addEventListener('ended', () => { if (VS.audio !== a) return; a.currentTime = 0; paint(); });
+        a.addEventListener('error', () => {
+            if (VS.audio !== a) return;
+            if (src.startsWith('blob:')) { // העותק לא התנגן: ניסיון אחד בהזרמה
+                URL.revokeObjectURL(src); voiceBlobs.delete(key);
+                linkFor(key, f).then(u => { if (VS.audio === a) { src = u; a.src = u; a.play().catch(() => {}); } }).catch(() => {});
+                return;
+            }
+            voiceStop(); toast('הדפדפן לא מצליח להשמיע את ההקלטה. אפשר לשמור אותה למכשיר.');
+        });
+        a.src = src;
+        a.play().catch(() => { if (VS.audio === a) { VS.loading = false; paint(); } });
+        if (!limitedFile(f)) backfillVoice(key, f, a);
+    }
+    const limitedFile = f => viewer === 'user' && f.limited && !f.master;
+    function backfillVoice(key, f, a) { a.addEventListener('loadedmetadata', () => { if (isFinite(a.duration) && a.duration && !(f.meta || {}).duration) f.meta = { ...(f.meta || {}), duration: a.duration }; }, { once: true }); }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.cf-voice [data-vc]');
+        if (!b) return;
+        e.stopPropagation();
+        if (b.dataset.vc === 'seek') return;
+        e.preventDefault();
+        const key = b.closest('.cf-voice').dataset.voice;
+        if (b.dataset.vc === 'play') voicePlay(key);
+        else if (b.dataset.vc === 'save') { const f = voiceFiles.get(key); if (f) linkFor(key, f).then(u => save(u, f.name)).catch(e2 => toast(e2.message)); }
+    }, true);
+    document.addEventListener('input', e => {
+        const bar = e.target.closest && e.target.closest('.cf-voice .cf-vbar');
+        if (!bar) return;
+        const key = bar.closest('.cf-voice').dataset.voice;
+        if (VS.key !== key || !VS.audio || !isFinite(VS.audio.duration)) { if (VS.key !== key) bar.value = 0; return; }
+        VS.audio.currentTime = bar.value / 1000 * VS.audio.duration;
+    }, true);
+
     function card(cls, ic, name, sub, attrs = '', tail = '') {
         return `<div class="cf-card ${cls}" ${attrs}><i class="fa-solid ${ic}"></i><span><b>${esc(name)}</b><small>${sub}</small></span>${tail}</div>`;
     }
@@ -328,6 +436,7 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user' }) {
         if (k === 'pdf' && f.thumbUrl) {
             return `<button type="button" class="cf-img cf-doc" data-file-open="${esc(key)}" aria-label="${esc(f.name)}">${pic(true)}<span class="cf-doc-bar"><i class="fa-solid fa-file-pdf"></i><b>${esc(f.name)}</b><small>${meta.pages ? `${meta.pages} עמ' · ` : ''}${esc(size(f.size))}</small></span></button>${badge}`;
         }
+        if (k === 'audio') { voiceFiles.set(key, f); return voiceHtml(f, key) + badge; }
         const extra = k === 'video' && meta.duration ? `${esc(duration(meta.duration))} · ` : k === 'pdf' && meta.pages ? `${meta.pages} עמ' · ` : '';
         return card(k === 'video' || k === 'audio' ? 'media' : '', OPEN_ICON[k] || icon(t, f.name), f.name, `${extra}${esc(size(f.size))} · ${OPEN_TEXT[k]}`, openAttrs, `<i class="fa-solid fa-${k === 'video' || k === 'audio' ? 'play' : 'eye'} cf-act"></i>`) + badge;
     }
@@ -537,6 +646,13 @@ function injectChatFileStyles() {
     .cf-v-audio { display: flex; flex-direction: column; align-items: center; gap: 22px; width: min(460px, 100%); }
     .cf-v-audio > i { font-size: 4rem; opacity: .5; }
     .cf-v-audio audio { width: 100%; }
+    .cf-voice { display: flex; align-items: center; gap: 8px; min-width: 220px; max-width: 300px; padding: 6px 8px; margin: 0 0 4px; border-radius: 22px; background: rgba(127,127,127,.15); }
+    .cf-vplay { flex: none; width: 38px; height: 38px; border-radius: 50%; border: none; background: #25a36f; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: .95rem; }
+    .cf-vplay .fa-play { margin-left: 2px; }
+    .cf-vbar { flex: 1; min-width: 60px; accent-color: #25a36f; cursor: pointer; margin: 0; }
+    .cf-vtime { flex: none; min-width: 34px; font-variant-numeric: tabular-nums; opacity: .8; font-size: .78rem; text-align: center; }
+    .cf-vdl { flex: none; border: none; background: none; color: inherit; opacity: .55; cursor: pointer; padding: 4px; }
+    .cf-vdl:hover { opacity: 1; }
     .cf-v-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #fff; font-size: 1rem; pointer-events: none; }
     .cf-v-audio .cf-v-load { position: static; }
     .cf-v-text { width: min(900px, 100%); margin: 0; padding: 18px; background: #fff; color: #0f172a; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; font: 14px/1.6 ui-monospace, monospace; text-align: start; direction: auto; }
