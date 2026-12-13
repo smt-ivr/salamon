@@ -29,6 +29,11 @@ import android.widget.VideoView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +56,82 @@ public final class ChatMedia {
         m.put("Cookie", "sal_s=" + Store.token());
         m.put("User-Agent", Api.userAgent());
         return m;
+    }
+
+    // ------------------------------------------------------------------ local copy
+
+    /** Largest file that is downloaded before playing; bigger ones are streamed. */
+    private static final long LOCAL_MAX = 300L * 1024 * 1024;
+
+    /**
+     * Downloads a chat file (as a plain download, ?dl=1) into the cache and gives back the local file,
+     * or null if it could not be downloaded. Some filters (like NetFree) block streamed audio/video
+     * but let a normal download through, so the player plays from the local copy.
+     * {@code progress} gets 0..100 (or -1 when the size is unknown); both callbacks run on the UI thread.
+     */
+    static void fetchLocal(Context ctx, String url, Consumer<Integer> progress, Consumer<File> done) {
+        File dir = new File(ctx.getCacheDir(), "media");
+        new Thread(() -> {
+            File out = null;
+            HttpURLConnection c = null;
+            try {
+                if (!dir.isDirectory()) dir.mkdirs();
+                cleanCache(dir);
+                String key = Integer.toHexString(url.hashCode()) + "_" + Integer.toHexString(url.length());
+                File f = new File(dir, key);
+                if (f.isFile() && f.length() > 0) {
+                    out = f;
+                } else {
+                    c = (HttpURLConnection) new URL(url + (url.contains("?") ? "&" : "?") + "dl=1").openConnection();
+                    for (Map.Entry<String, String> h : headers().entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(30000);
+                    int code = c.getResponseCode();
+                    long total = c.getContentLengthLong();
+                    if (code / 100 == 2 && total <= LOCAL_MAX) {
+                        File tmp = new File(dir, key + ".part");
+                        long got = 0;
+                        int last = -2;
+                        try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(tmp)) {
+                            byte[] buf = new byte[64 * 1024];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                o.write(buf, 0, n);
+                                got += n;
+                                if (got > LOCAL_MAX) throw new java.io.IOException("too big");
+                                int pc = total > 0 ? (int) Math.min(99, got * 100 / total) : -1;
+                                if (pc != last && progress != null) {
+                                    last = pc;
+                                    final int v = pc;
+                                    ui.post(() -> progress.accept(v));
+                                }
+                            }
+                        }
+                        if (got > 0 && (total <= 0 || got == total) && tmp.renameTo(f)) out = f;
+                        else tmp.delete();
+                    }
+                }
+            } catch (Exception ignored) {
+                out = null;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            final File r = out;
+            ui.post(() -> done.accept(r));
+        }).start();
+    }
+
+    /** Keeps the cache small: drops copies older than a day, and the oldest above ~600MB. */
+    private static void cleanCache(File dir) {
+        File[] all = dir.listFiles();
+        if (all == null) return;
+        java.util.Arrays.sort(all, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+        long now = System.currentTimeMillis(), sum = 0;
+        for (File f : all) {
+            sum += f.length();
+            boolean stalePart = f.getName().endsWith(".part") && now - f.lastModified() > 10 * 60 * 1000L;
+            if (stalePart || now - f.lastModified() > 24 * 3600 * 1000L || sum > 600L * 1024 * 1024) f.delete();
+        }
     }
 
     static String clock(long ms) {
@@ -209,16 +290,20 @@ public final class ChatMedia {
                     stopAudio();
                     return;
                 }
-                start(ctx, u);
+                fetchLocal(ctx, u, null, f -> {
+                    if (playingId != id) return;
+                    start(ctx, u, f);
+                });
             });
         }
 
-        void start(Context ctx, String u) {
+        void start(Context ctx, String u, File local) {
             MediaPlayer p = new MediaPlayer();
             mp = p;
             try {
                 p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-                p.setDataSource(ctx.getApplicationContext(), Uri.parse(u), headers());
+                if (local != null) p.setDataSource(local.getPath());
+                else p.setDataSource(ctx.getApplicationContext(), Uri.parse(u), headers());
                 p.setOnPreparedListener(x -> {
                     if (mp != x) return;
                     preparing = false;
@@ -231,7 +316,13 @@ public final class ChatMedia {
                     if (bound != null) bound.refresh();
                 });
                 p.setOnErrorListener((x, w, e) -> {
-                    if (mp == x) {
+                    if (mp == x && local != null) {
+                        // the local copy did not play: try streaming once
+                        local.delete();
+                        try { x.release(); } catch (Exception ignored) { }
+                        mp = null;
+                        start(ctx, u, null);
+                    } else if (mp == x) {
                         stopAudio();
                         Toast.makeText(ctx, "לא ניתן לנגן את ההקלטה", Toast.LENGTH_SHORT).show();
                     }
@@ -247,7 +338,7 @@ public final class ChatMedia {
 
     // ------------------------------------------------------------------ video, full screen
 
-    /** Plays a chat video full screen, streamed (no download first). */
+    /** Plays a chat video full screen: from a downloaded copy (streamed only if that fails or it is huge). */
     public static void playVideo(Activity a, String url, String name) {
         stopAudio();
         Player.stop();
@@ -294,17 +385,36 @@ public final class ChatMedia {
             vv.start();
             mc.show(2500);
         });
+        TextView pct = Ui.text(a, "", 14, Color.WHITE, 600);
+        box.addView(pct, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        pct.setTranslationY(Ui.dp(a, 44));
+        final boolean[] state = {false, false}; // [closed, streaming]
         vv.setOnErrorListener((x, w, e) -> {
+            if (!state[1] && !state[0]) {
+                // the local copy did not play: try streaming once
+                state[1] = true;
+                vv.setVideoURI(Uri.parse(url), headers());
+                return true;
+            }
             spin.setVisibility(View.GONE);
             Toast.makeText(a, "לא ניתן לנגן את הסרטון כאן. אפשר לשמור אותו בטלפון בכפתור למעלה", Toast.LENGTH_LONG).show();
             return true;
         });
         d.setOnDismissListener(x -> {
+            state[0] = true;
             try { vv.stopPlayback(); } catch (Exception ignored) { }
         });
         d.setContentView(box);
         d.show();
-        vv.setVideoURI(Uri.parse(url), headers());
+        fetchLocal(a, url, v -> pct.setText(v < 0 ? "טוען…" : "טוען… " + v + "%"), f -> {
+            if (state[0]) return;
+            pct.setVisibility(View.GONE);
+            if (f != null) vv.setVideoPath(f.getPath());
+            else {
+                state[1] = true;
+                vv.setVideoURI(Uri.parse(url), headers());
+            }
+        });
     }
 
     // ------------------------------------------------------------------ previews for sending

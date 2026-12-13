@@ -1730,6 +1730,53 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user' }) {
         }
     }
 
+    // אודיו/וידאו מנוגנים מעותק שהורד (blob) ולא בהזרמה ישירה: יש מסננים (כמו נטפרי)
+    // שחוסמים הזרמת מדיה אבל מעבירים הורדה רגילה. רק אם זה נכשל מנסים הזרמה רגילה.
+    const BLOB_MEDIA_MAX = 300 * 1024 * 1024;
+    function playMedia(el, url, f, alive, fail) {
+        let inline = false;
+        const tryInline = () => {
+            if (!alive()) return;
+            if (inline) return fail();
+            inline = true;
+            el.addEventListener('error', () => { if (alive()) fail(); }, { once: true });
+            el.src = url;
+        };
+        if (f.size && f.size > BLOB_MEDIA_MAX) return tryInline();
+        const box = el.parentElement;
+        const st = document.createElement('div');
+        st.className = 'cf-v-load';
+        st.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>טוען…</span>';
+        box.appendChild(st);
+        const pct = st.querySelector('span');
+        fetch(url + (url.includes('?') ? '&' : '?') + 'dl=1').then(async r => {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const total = Number(r.headers.get('content-length')) || f.size || 0;
+            let blob;
+            if (r.body && total) {
+                const rd = r.body.getReader(), parts = [];
+                let got = 0;
+                for (;;) {
+                    const { done, value } = await rd.read();
+                    if (done) break;
+                    if (!alive()) { rd.cancel().catch(() => {}); return; }
+                    parts.push(value); got += value.length;
+                    pct.textContent = `טוען… ${Math.min(99, Math.floor(got * 100 / total))}%`;
+                }
+                blob = new Blob(parts, { type: f.type || '' });
+            } else blob = new Blob([await r.blob()], { type: f.type || '' });
+            if (!alive() || !blob.size) throw new Error('empty');
+            st.remove();
+            el._blob = URL.createObjectURL(blob);
+            el.addEventListener('error', () => {
+                if (!alive()) return;
+                URL.revokeObjectURL(el._blob); el._blob = null;
+                tryInline();
+            }, { once: true });
+            el.src = el._blob;
+        }).catch(() => { st.remove(); tryInline(); });
+    }
+
     function viewerOpen(url, f) {
         const k = kind(f.type, f.name);
         const ov = document.createElement('div');
@@ -1740,8 +1787,8 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user' }) {
         const body = ov.querySelector('.cf-v-body');
         let open = true;
         if (k === 'img') body.innerHTML = `<img src="${esc(url)}" alt="">`;
-        else if (k === 'video') body.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline preload="metadata"></video>`;
-        else if (k === 'audio') body.innerHTML = `<div class="cf-v-audio"><i class="fa-solid fa-music"></i><audio src="${esc(url)}" controls autoplay></audio></div>`;
+        else if (k === 'video') body.innerHTML = `<video controls autoplay playsinline preload="metadata"></video>`;
+        else if (k === 'audio') body.innerHTML = `<div class="cf-v-audio"><i class="fa-solid fa-music"></i><audio controls autoplay></audio></div>`;
         else if (k === 'text') fetch(url).then(r => r.text()).then(t => { if (open) body.innerHTML = `<pre class="cf-v-text">${esc(t.slice(0, 500000))}</pre>`; }).catch(() => {});
         else if (k === 'pdf') renderPdf(url, body, () => open).catch(() => {
             if (open) body.innerHTML = `<div class="cf-v-file"><i class="fa-solid fa-file-pdf"></i><b>${esc(f.name)}</b><p>לא ניתן להציג את המסמך כאן.</p><button type="button" class="cf-v-dl" data-v="save"><i class="fa-solid fa-download"></i> שמירה למכשיר</button></div>`;
@@ -1751,11 +1798,11 @@ function createChatFiles({ api, auth, esc, toast, onChange, viewer = 'user' }) {
             // הקול מתנגן אבל אין תמונה: הדפדפן לא מכיר את הקידוד של הסרטון (למשל HEVC מחלק מהטלפונים)
             if (open && !e.target.videoWidth) body.insertAdjacentHTML('beforeend', '<div class="cf-v-warn"><i class="fa-solid fa-circle-info"></i> הדפדפן הזה לא מצליח להציג את התמונה של הסרטון (רק את הקול). אפשר לשמור אותו ולצפות בו בגלריה של המכשיר.</div>');
         });
-        if (k === 'video') body.querySelector('video').addEventListener('error', () => {
-            if (open) body.innerHTML = `<div class="cf-v-file"><i class="fa-solid fa-file-video"></i><b>${esc(f.name)}</b><p>הדפדפן הזה לא מצליח להציג את הסרטון. אפשר לשמור אותו ולצפות בו במכשיר.</p><button type="button" class="cf-v-dl" data-v="save"><i class="fa-solid fa-download"></i> שמירה למכשיר</button></div>`;
+        if (k === 'video' || k === 'audio') playMedia(body.querySelector(k), url, f, () => open, () => {
+            if (open) body.innerHTML = `<div class="cf-v-file"><i class="fa-solid ${k === 'video' ? 'fa-file-video' : 'fa-file-audio'}"></i><b>${esc(f.name)}</b><p>הדפדפן הזה לא מצליח ${k === 'video' ? 'להציג את הסרטון' : 'לנגן את ההקלטה'}. אפשר לשמור ${k === 'video' ? 'אותו ולצפות בו' : 'אותה ולשמוע אותה'} במכשיר.</p><button type="button" class="cf-v-dl" data-v="save"><i class="fa-solid fa-download"></i> שמירה למכשיר</button></div>`;
         });
 
-        const close = () => { open = false; ov.querySelectorAll('video, audio').forEach(m => { m.pause(); m.removeAttribute('src'); m.load(); }); ov.remove(); document.removeEventListener('keydown', onKey, true); };
+        const close = () => { open = false; ov.querySelectorAll('video, audio').forEach(m => { m.pause(); m.removeAttribute('src'); m.load(); if (m._blob) URL.revokeObjectURL(m._blob); }); ov.remove(); document.removeEventListener('keydown', onKey, true); };
         const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
         ov.addEventListener('click', e => {
             const b = e.target.closest('[data-v]');
@@ -1834,6 +1881,8 @@ function injectChatFileStyles() {
     .cf-v-audio { display: flex; flex-direction: column; align-items: center; gap: 22px; width: min(460px, 100%); }
     .cf-v-audio > i { font-size: 4rem; opacity: .5; }
     .cf-v-audio audio { width: 100%; }
+    .cf-v-load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #fff; font-size: 1rem; pointer-events: none; }
+    .cf-v-audio .cf-v-load { position: static; }
     .cf-v-text { width: min(900px, 100%); margin: 0; padding: 18px; background: #fff; color: #0f172a; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; font: 14px/1.6 ui-monospace, monospace; text-align: start; direction: auto; }
     .cf-v-file, .cf-v-wait { margin: auto; text-align: center; max-width: 340px; }
     .cf-v-file > i { font-size: 4rem; color: #60a5fa; display: block; margin-bottom: 14px; }
