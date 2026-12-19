@@ -29,6 +29,16 @@ public class WebActivity extends Activity {
         openAdmin(a, null);
     }
 
+    public static final String EXTRA_SEED = "seed_token";
+
+    /** The groups (same as on the website), signed in with the app's account. groupId = open that group. */
+    public static void openGroups(android.content.Context a, String groupId) {
+        String url = "https://smti.uk/salamon/groups/?app=1" + (groupId != null && groupId.matches("\\d+") ? "#g=" + groupId : "");
+        Intent i = new Intent(a, WebActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_SEED, true);
+        if (!(a instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        a.startActivity(i);
+    }
+
     /** phone = open that customer's conversation in the support inbox. */
     public static void openAdmin(Activity a, String phone) {
         if (!Sync.isAdmin()) {
@@ -149,7 +159,15 @@ public class WebActivity extends Activity {
             web.loadDataWithBaseURL("https://smti.uk/salamon/", boot, "text/html", "utf-8", null);
         } else {
             String url = getIntent().getStringExtra(EXTRA_URL);
-            web.loadUrl(url == null ? "https://smti.uk/salamon" : url);
+            if (url == null) url = "https://smti.uk/salamon";
+            if (getIntent().getBooleanExtra(EXTRA_SEED, false) && url.startsWith("https://smti.uk/")) {
+                getWindow().setStatusBarColor(Ui.HEADER);
+                // the site signs in from the account saved in the browser: hand it the app's account first
+                String boot = "<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;text-align:center;padding-top:40vh;color:#667'>"
+                        + "טוען…<script>try{localStorage.setItem('userToken'," + org.json.JSONObject.quote(Store.token()) + ");}catch(e){}"
+                        + "location.replace(" + org.json.JSONObject.quote(url) + ");</script>";
+                web.loadDataWithBaseURL("https://smti.uk/salamon/", boot, "text/html", "utf-8", null);
+            } else web.loadUrl(url);
         }
         setContentView(web);
     }

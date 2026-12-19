@@ -1676,6 +1676,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (/(^|[#&])as=admin/.test(location.hash) && admin) { S.auth = { adminToken: admin }; return enterApp(); }
     if (token) { S.auth = { token }; return enterApp(); }
     if (cfg.ok && !S.config.enabled) { showGate('<h1>הצ\'אט הקבוצתי כבוי כרגע</h1><p>נסו שוב מאוחר יותר.</p>'); return; }
+    // מתוך האפליקציה: נכנסים אוטומטית עם החשבון של האפליקציה
+    if (params.get('app') === '1' && ls.get('userToken') && S.config.salamonLogin !== false) {
+        const r = await api('/gc/auth/salamon', { userToken: ls.get('userToken'), remember: true });
+        if (r.ok) return signedIn(r.data.token, true);
+    }
     // מי שמחובר לאתר עכשיו סלומון נכנס בלחיצה אחת (אם החשבון כבר קיים, ישר; אחרת מוצג מסך הכניסה)
     showAuth(S.inviteCode && S.config.registration !== 'closed' ? 'register' : 'login');
 });
