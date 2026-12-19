@@ -4,6 +4,7 @@
         <item name="android:colorPrimary">@color/accent_night</item>
         <item name="android:colorAccent">@color/accent_night</item>
         <item name="android:colorControlActivated">@color/accent_night</item>
+        <item name="android:colorControlHighlight">@android:color/transparent</item>
         <item name="android:statusBarColor">@color/bg_night</item>
         <item name="android:windowBackground">@color/bg_night</item>
     </style>

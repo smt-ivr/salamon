@@ -122,7 +122,30 @@ public final class Ui {
     }
 
     public static Drawable ripple(Drawable content) {
-        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x1F000000), content, content == null ? null : content);
+        return pressed(content);
+    }
+
+    /** Plain pressed look (slightly dimmer while the finger is down) — no ripple circles. */
+    public static Drawable pressed(Drawable content) {
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        Drawable down;
+        if (content == null) {
+            down = new android.graphics.drawable.ColorDrawable(dark ? 0x14FFFFFF : 0x0D000000);
+        } else {
+            Drawable copy = content.getConstantState() != null ? content.getConstantState().newDrawable().mutate() : content;
+            GradientDrawable shade = new GradientDrawable();
+            shade.setColor(dark ? 0x1FFFFFFF : 0x14000000);
+            if (content instanceof GradientDrawable) {
+                GradientDrawable g = (GradientDrawable) content;
+                shade.setShape(g.getShape());
+                try { shade.setCornerRadius(g.getCornerRadius()); } catch (Throwable ignored) { }
+            }
+            down = new android.graphics.drawable.LayerDrawable(new Drawable[]{copy, shade});
+        }
+        s.addState(new int[]{android.R.attr.state_pressed}, down);
+        s.addState(new int[]{}, content == null ? new android.graphics.drawable.ColorDrawable(0) : content);
+        s.setExitFadeDuration(120);
+        return s;
     }
 
     // ---------------------------------------------------------------- views
@@ -271,7 +294,7 @@ public final class Ui {
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(withAlpha(hue, dark ? 0.22f : 0.11f));
-        f.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(withAlpha(hue, 0.25f)), bg, null));
+        f.setBackground(pressed(bg));
         android.widget.ImageView ic = new android.widget.ImageView(ctx);
         ic.setImageResource(iconRes);
         ic.setColorFilter(dark ? blend(hue, Color.WHITE, 0.25f) : blend(hue, Color.BLACK, 0.15f), android.graphics.PorterDuff.Mode.SRC_IN);

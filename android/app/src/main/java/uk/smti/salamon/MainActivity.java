@@ -319,7 +319,7 @@ public class MainActivity extends BaseActivity {
         groupsBtn = headerIcon(R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", v -> PageActivity.open(this, "groups"));
         header.addView(groupsBtn);
         FrameLayout chatWrap = new FrameLayout(this);
-        chatWrap.addView(headerIcon(R.drawable.ic_headset, Ui.HUE_BLUE, "צ׳אט עם ההנהלה", v -> PageActivity.open(this, "chat")));
+        chatWrap.addView(headerIcon(R.drawable.ic_headset, Ui.HUE_BLUE, Sync.isAdmin() ? "תמיכה · לקוחות" : "צ׳אט עם ההנהלה", v -> PageActivity.open(this, Sync.isAdmin() ? "support" : "chat")));
         chatBadge = Ui.chip(this, "", Color.WHITE, Ui.BAD);
         chatBadge.setTextSize(10);
         chatBadge.setVisibility(View.GONE);
