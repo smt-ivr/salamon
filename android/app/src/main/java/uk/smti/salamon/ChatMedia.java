@@ -178,7 +178,7 @@ public final class ChatMedia {
         LinearLayout root;
         ImageView btn;
         ProgressBar spin;
-        SeekBar seek;
+        WaveView seek;
         TextView time;
         boolean dragging;
 
@@ -192,44 +192,31 @@ public final class ChatMedia {
             root.setMinimumWidth(Ui.dp(ctx, 230));
 
             FrameLayout b = new FrameLayout(ctx);
-            b.setBackground(Ui.circle(Ui.ACCENT));
             b.setForeground(Ui.ripple(null));
             btn = new ImageView(ctx);
-            btn.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
-            b.addView(btn, new FrameLayout.LayoutParams(Ui.dp(ctx, 22), Ui.dp(ctx, 22), Gravity.CENTER));
+            btn.setColorFilter(Ui.GREEN, PorterDuff.Mode.SRC_IN);
+            b.addView(btn, new FrameLayout.LayoutParams(Ui.dp(ctx, 26), Ui.dp(ctx, 26), Gravity.CENTER));
             spin = new ProgressBar(ctx);
             spin.setVisibility(View.GONE);
             b.addView(spin, new FrameLayout.LayoutParams(Ui.dp(ctx, 30), Ui.dp(ctx, 30), Gravity.CENTER));
             b.setContentDescription("ניגון");
             b.setOnClickListener(v -> click(ctx));
-            root.addView(b, new LinearLayout.LayoutParams(Ui.dp(ctx, 42), Ui.dp(ctx, 42)));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(ctx, 40), Ui.dp(ctx, 40));
+            blp.setMarginEnd(Ui.dp(ctx, 8));
+            root.addView(b, blp);
 
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            seek = new SeekBar(ctx);
-            seek.setMax(1000);
-            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar s, int p, boolean user) {
-                    if (user) time.setText(clock(duration() * p / 1000));
-                }
-
-                @Override
-                public void onStartTrackingTouch(SeekBar s) {
-                    dragging = true;
-                }
-
-                @Override
-                public void onStopTrackingTouch(SeekBar s) {
-                    dragging = false;
-                    if (mine() && mp != null && !preparing) {
-                        try { mp.seekTo((int) (duration() * s.getProgress() / 1000)); } catch (Exception ignored) { }
-                    }
+            // the website's (v2) voice note: a wave instead of a slider
+            seek = new WaveView(ctx, "chat-" + id, 30, Ui.WA_WAVE, Ui.GREEN);
+            seek.setOnSeek(p -> {
+                if (mine() && mp != null && !preparing) {
+                    try { mp.seekTo((int) (duration() * p / 1000)); } catch (Exception ignored) { }
                 }
             });
-            col.addView(seek, Ui.wide());
-            time = Ui.text(ctx, "", 11.5f, Ui.META, 500);
-            time.setPadding(Ui.dp(ctx, 14), 0, Ui.dp(ctx, 14), 0);
+            col.addView(seek, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 30)));
+            time = Ui.text(ctx, "", 11.5f, Ui.WA_SUB, 400);
+            time.setPadding(Ui.dp(ctx, 2), Ui.dp(ctx, 2), Ui.dp(ctx, 2), 0);
             col.addView(time);
             root.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 

@@ -1,0 +1,6 @@
+<!-- Font Awesome Free 6.4.0 "mobile-screen" (the icon the website uses) - CC BY 4.0, https://fontawesome.com/license/free -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="512" android:viewportHeight="512" android:autoMirrored="false">
+    <group android:translateX="64" android:translateY="0">
+        <path android:fillColor="#FF000000" android:pathData="M16 64C16 28.7 44.7 0 80 0H304c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H80c-35.3 0-64-28.7-64-64V64zM144 448c0 8.8 7.2 16 16 16h64c8.8 0 16-7.2 16-16s-7.2-16-16-16H160c-8.8 0-16 7.2-16 16zM304 64H80V384H304V64z"/>
+    </group>
+</vector>

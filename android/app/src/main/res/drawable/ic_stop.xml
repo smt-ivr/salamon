@@ -1,5 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M6,6h12v12H6z" />
+<!-- Font Awesome Free 6.4.0 "stop" (the icon the website uses) - CC BY 4.0, https://fontawesome.com/license/free -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="512" android:viewportHeight="512" android:autoMirrored="false">
+    <group android:translateX="64" android:translateY="0">
+        <path android:fillColor="#FF000000" android:pathData="M0 128C0 92.7 28.7 64 64 64H320c35.3 0 64 28.7 64 64V384c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V128z"/>
+    </group>
 </vector>
