@@ -190,7 +190,11 @@ public class MainActivity extends BaseActivity {
         if (type == null) return;
         intent.removeExtra(Notifier.EXTRA_TYPE);
         if ("chat".equals(type)) PageActivity.open(this, "chat");
-        else if ("admin_chat".equals(type)) WebActivity.openAdmin(this, intent.getStringExtra(Notifier.EXTRA_GROUP));
+        else if ("admin_chat".equals(type)) {
+            String ph = intent.getStringExtra(Notifier.EXTRA_GROUP);
+            if (ph != null && !ph.isEmpty()) PageActivity.openSupportChat(this, ph, null);
+            else PageActivity.open(this, "support");
+        }
         else if ("group".equals(type)) {
             Intent i = new Intent(this, PageActivity.class).putExtra(PageActivity.EXTRA_PAGE, "groups");
             String g = intent.getStringExtra(Notifier.EXTRA_GROUP);
@@ -371,8 +375,10 @@ public class MainActivity extends BaseActivity {
             });
             items.addView(row);
         };
-        if (Sync.isAdmin())
+        if (Sync.isAdmin()) {
+            add.accept(Ui.iconRow(this, R.drawable.ic_headset, Ui.HUE_GREEN, "תמיכה · לקוחות", "לענות ללקוחות: הודעות, הקלטות, צילום וקבצים"), () -> PageActivity.open(this, "support"));
             add.accept(Ui.iconRow(this, R.drawable.ic_shield, Ui.HUE_GOLD, "ניהול", "מרכז השליטה המלא"), () -> WebActivity.openAdmin(this));
+        }
         add.accept(Ui.iconRow(this, R.drawable.ic_users, Ui.HUE_INDIGO, "משתתפים", "כל הרשומים במערכת"), () -> PageActivity.open(this, "members"));
         add.accept(Ui.iconRow(this, R.drawable.ic_headset, Ui.HUE_BLUE, "צ׳אט עם ההנהלה", "שאלות, בקשות וקבצים"), () -> PageActivity.open(this, "chat"));
         add.accept(Ui.iconRow(this, R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", "השיחות שלך"), () -> PageActivity.open(this, "groups"));

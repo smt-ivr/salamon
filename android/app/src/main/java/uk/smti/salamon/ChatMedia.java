@@ -53,7 +53,7 @@ public final class ChatMedia {
     /** Headers that open a protected chat file: the user's session + the app's name. */
     public static Map<String, String> headers() {
         Map<String, String> m = new HashMap<>();
-        m.put("Cookie", "sal_s=" + Store.token());
+        m.put("Cookie", Images.cookie());
         m.put("User-Agent", Api.userAgent());
         return m;
     }

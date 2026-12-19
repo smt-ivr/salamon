@@ -26,12 +26,16 @@ public final class Store {
         p.edit().putString("token", token).putString("user", user == null ? "{}" : user.toString()).apply();
     }
     public static void clearSession() {
-        p.edit().remove("token").remove("user").remove("last_feed").remove("last_chat").remove("last_groups").apply();
+        p.edit().remove("token").remove("admin_token").remove("user").remove("last_feed").remove("last_chat").remove("last_groups").apply();
     }
     public static JSONObject user() {
         try { return new JSONObject(p.getString("user", "{}")); } catch (Exception e) { return new JSONObject(); }
     }
     public static void setUser(JSONObject u) { p.edit().putString("user", u.toString()).apply(); }
+
+    // ---------- manager session (the support inbox; only for the main manager) ----------
+    public static String adminToken() { return p.getString("admin_token", ""); }
+    public static void setAdminToken(String t) { p.edit().putString("admin_token", t == null ? "" : t).apply(); }
 
     // ---------- device ----------
     public static String deviceId() {

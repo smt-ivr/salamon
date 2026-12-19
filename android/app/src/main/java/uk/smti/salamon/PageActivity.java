@@ -30,11 +30,21 @@ public class PageActivity extends BaseActivity {
         ctx.startActivity(new Intent(ctx, PageActivity.class).putExtra(EXTRA_PAGE, kind));
     }
 
+    public static final String EXTRA_PHONE = "phone", EXTRA_NAME = "name";
+
+    /** The manager's conversation with one customer (native, with recording, camera and files). */
+    public static void openSupportChat(Context ctx, String phone, String name) {
+        Intent i = new Intent(ctx, PageActivity.class).putExtra(EXTRA_PAGE, "support_chat").putExtra(EXTRA_PHONE, phone).putExtra(EXTRA_NAME, name);
+        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+    }
+
     /** Is this screen (and group) open right now? Then a push for it is not shown. */
     public static boolean isShowing(String type, String groupId) {
         PageActivity p = current;
         if (p == null || !foreground) return false;
         if ("chat".equals(type)) return "chat".equals(p.kind);
+        if ("admin_chat".equals(type)) return ("support_chat".equals(p.kind) && p.page instanceof ChatPage && groupId != null && groupId.equals(((ChatPage) p.page).peer()));
         if ("group".equals(type)) return "groups".equals(p.kind) && p.page instanceof GroupsPage && ((GroupsPage) p.page).isOpen(groupId);
         return false;
     }
@@ -51,12 +61,20 @@ public class PageActivity extends BaseActivity {
             case "chat": page = new ChatPage(this); title = "צ׳אט עם ההנהלה"; break;
             case "groups": page = new GroupsPage(this); title = "קבוצות"; break;
             case "members": page = new MembersPage(this); title = "משתתפים"; break;
+            case "support": page = new SupportInboxPage(this); title = "תמיכה · לקוחות"; break;
+            case "support_chat": {
+                String ph = getIntent().getStringExtra(EXTRA_PHONE), nm = getIntent().getStringExtra(EXTRA_NAME);
+                if (nm == null || nm.isEmpty() || "משתמש לא מזוהה".equals(nm)) nm = ph;
+                page = new ChatPage(this, ph, nm);
+                title = nm;
+                break;
+            }
             default: page = new SettingsPage(this); title = "הגדרות"; break;
         }
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        if ("settings".equals(kind) || "members".equals(kind)) col.setBackgroundColor(Ui.BG);
+        if ("settings".equals(kind) || "members".equals(kind) || "support".equals(kind)) col.setBackgroundColor(Ui.BG);
         else col.setBackground(Bubbles.wallpaper(this));
 
         LinearLayout bar = new LinearLayout(this);
@@ -74,16 +92,28 @@ public class PageActivity extends BaseActivity {
         back.setContentDescription("חזרה");
         back.setOnClickListener(v -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
-        if ("chat".equals(kind)) {
+        if ("chat".equals(kind) || "support_chat".equals(kind)) {
             // like a WhatsApp conversation header: picture, name, status line
-            bar.addView(Ui.avatar(this, "צוות סלומון", 40));
+            boolean sup = "support_chat".equals(kind);
+            bar.addView(Ui.avatar(this, sup ? title : "צוות סלומון", 40));
             LinearLayout tt = new LinearLayout(this);
             tt.setOrientation(LinearLayout.VERTICAL);
             tt.setPadding(Ui.dp(this, 10), 0, 0, 0);
-            tt.addView(Ui.text(this, "צוות עכשיו סלומון", 16.5f, Ui.TEXT, 700));
-            subtitle = Ui.text(this, "בדרך כלל עונים תוך זמן קצר", 12.5f, Ui.TEXT3, 400);
+            tt.addView(Ui.oneLine(Ui.text(this, sup ? title : "צוות עכשיו סלומון", 16.5f, Ui.TEXT, 700)));
+            subtitle = Ui.oneLine(Ui.text(this, sup ? "" : "בדרך כלל עונים תוך זמן קצר", 12.5f, Ui.TEXT3, 400));
             tt.addView(subtitle);
-            bar.addView(tt);
+            bar.addView(tt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (sup) {
+                String ph = getIntent().getStringExtra(EXTRA_PHONE);
+                ImageView call = new ImageView(this);
+                call.setImageResource(R.drawable.ic_phone);
+                call.setColorFilter(Ui.TEXT, PorterDuff.Mode.SRC_IN);
+                call.setPadding(p, p, p, p);
+                call.setBackground(Ui.ripple(null));
+                call.setContentDescription("התקשרות ללקוח");
+                call.setOnClickListener(v -> { try { startActivity(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + ph))); } catch (Exception ignored) { } });
+                bar.addView(call, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+            }
         } else {
             TextView t = Ui.text(this, title, 18, Ui.TEXT, 700);
             bar.addView(t);

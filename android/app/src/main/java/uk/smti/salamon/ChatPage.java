@@ -31,8 +31,14 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.function.Consumer;
 
-/** Chat with the Salamon team (the website's support chat): text, voice recordings, photos, videos and files. */
+/**
+ * The support chat: text, voice recordings, photos, videos and files.
+ * A customer talks with the Salamon team; the main manager (peer = a customer's phone) answers that customer.
+ */
 public class ChatPage extends Page {
+
+    /** Manager mode: the customer being answered (null = the customer's own chat with the team). */
+    private final String peer, peerName;
 
     /** The biggest file this customer may send; the control center sets it (and per-customer exceptions), the server reports it. */
     private long maxBytes = 50L * 1024 * 1024;
@@ -77,7 +83,38 @@ public class ChatPage extends Page {
     private static String captureName;
 
     public ChatPage(android.app.Activity a) {
+        this(a, null, null);
+    }
+
+    /** The manager's side: a conversation with one customer. */
+    public ChatPage(android.app.Activity a, String phone, String name) {
         super(a);
+        peer = phone == null || phone.isEmpty() ? null : phone;
+        peerName = name == null || name.isEmpty() ? phone : name;
+        if (peer != null) maxBytes = 5000L * 1024 * 1024;
+    }
+
+    private boolean admin() {
+        return peer != null;
+    }
+
+    /** The phone of the customer in manager mode (the screen checks it to hide pushes for this chat). */
+    public String peer() {
+        return peer;
+    }
+
+    /** Same call for both sides: the manager's goes to /admin/chat/... with its session and the customer's phone. */
+    private void call(String path, JSONObject body, Api.Callback cb) {
+        JSONObject b = body == null ? new JSONObject() : body;
+        if (!admin()) {
+            Api.post(path, b, cb);
+            return;
+        }
+        try {
+            b.put("targetPhone", peer);
+            b.put("active", true);
+        } catch (Exception ignored) { }
+        AdminApi.post(path.equals("/chat/file-link") ? path : "/admin" + path, b, cb);
     }
 
     @Override
@@ -98,7 +135,7 @@ public class ChatPage extends Page {
         scroll.addView(list);
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        input = Ui.input(a, "כתבו הודעה…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input = Ui.input(a, admin() ? "כתבו תשובה…" : "כתבו הודעה…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         // the round button: a microphone while the field is empty (tap = record), send once there is text
         bar = Bubbles.inputBar(a, input, v -> {
             if (input.getText().toString().trim().isEmpty()) startRecording();
@@ -176,46 +213,87 @@ public class ChatPage extends Page {
         if (!on) typingSentAt = 0;
         JSONObject b = new JSONObject();
         try { b.put("typing", on); } catch (Exception ignored) { }
-        Api.post("/chat/typing", b, null);
+        call("/chat/typing", b, null);
     }
 
     // ---------------------------------------------------------------- messages
 
     private void load(boolean force) {
-        Api.post("/chat/list", new JSONObject(), r -> {
+        call("/chat/list", new JSONObject(), r -> {
             if (!r.ok) {
                 if (lastId < 0) empty.setText(r.error);
                 return;
             }
             JSONArray arr = r.data.optJSONArray("messages");
             long mx = r.data.optLong("maxFileBytes", 0);
-            if (mx > 0) maxBytes = mx;
-            boolean adminTyping = r.data.optBoolean("adminTyping");
-            typing.setText(adminTyping ? "מקליד/ה…" : "בדרך כלל עונים תוך זמן קצר");
-            typing.setTextColor(adminTyping ? Ui.c("#00a884") : Ui.TEXT3);
-            long newest = 0, newestAdmin = 0;
+            if (mx > 0 && !admin()) maxBytes = mx;
+            showStatus(r.data);
+            long newest = 0, newestOther = 0;
+            boolean unread = false;
+            String other = admin() ? "user" : "admin";
             int n = arr == null ? 0 : arr.length();
+            String sig = "";
             for (int i = 0; i < n; i++) {
                 JSONObject m = arr.optJSONObject(i);
                 newest = Math.max(newest, m.optLong("id"));
-                if ("admin".equals(m.optString("sender"))) newestAdmin = Math.max(newestAdmin, m.optLong("id"));
+                if (other.equals(m.optString("sender"))) {
+                    newestOther = Math.max(newestOther, m.optLong("id"));
+                    if (!isRead(m)) unread = true;
+                } else if (isRead(m)) sig += m.optLong("id") + ",";
             }
-            if (!force && newest == lastId) return;
-            lastId = newest;
+            // read ticks of my messages also change the screen
+            long key = newest * 31 + sig.hashCode();
+            if (!force && key == lastId) return;
+            lastId = key;
             render(arr);
-            if (newestAdmin > 0) {
-                Store.setMark("chat", Math.max(Store.mark("chat"), newestAdmin));
+            if (admin()) {
+                if (unread) call("/chat/read", new JSONObject(), null);
+                Notifier.cancel(a, "salamon-admin-chat-" + peer);
+            } else if (newestOther > 0) {
+                Store.setMark("chat", Math.max(Store.mark("chat"), newestOther));
                 Api.post("/chat/read", new JSONObject(), null);
                 Notifier.cancel(a, "salamon-chat");
             }
         });
     }
 
+    // the server sends the manager the raw columns (message_text, created_at…), the customer a cleaned shape
+    private static String textOf(JSONObject m) { return m.has("text") ? m.optString("text", "") : m.optString("message_text", ""); }
+    private static String timeOf(JSONObject m) { return m.has("createdAt") ? m.optString("createdAt") : m.optString("created_at"); }
+    private static boolean isDeleted(JSONObject m) { return m.optBoolean("isDeleted") || m.optInt("is_deleted") == 1; }
+    private static boolean isRead(JSONObject m) { return m.optBoolean("isRead") || m.optInt("is_read") == 1; }
+
+    /** The line under the name: typing / online / last seen (manager), typing (customer). */
+    private void showStatus(JSONObject d) {
+        if (!admin()) {
+            boolean adminTyping = d.optBoolean("adminTyping");
+            typing.setText(adminTyping ? "מקליד/ה…" : "בדרך כלל עונים תוך זמן קצר");
+            typing.setTextColor(adminTyping ? Ui.c("#00a884") : Ui.TEXT3);
+            return;
+        }
+        JSONObject p = d.optJSONObject("presence");
+        String line;
+        int color = Ui.TEXT3;
+        if (d.optBoolean("userTyping")) {
+            line = "מקליד/ה…";
+            color = Ui.c("#00a884");
+        } else if (p != null && p.optBoolean("online")) {
+            line = "מחובר/ת עכשיו";
+            color = Ui.c("#00a884");
+        } else if (p != null && !p.optString("lastSeenAt", "").isEmpty() && !"null".equals(p.optString("lastSeenAt"))) {
+            line = "נראה/תה לאחרונה " + Fmt.when(p.optString("lastSeenAt"));
+        } else {
+            line = peer;
+        }
+        typing.setText(line);
+        typing.setTextColor(color);
+    }
+
     private void render(JSONArray arr) {
         list.removeAllViews();
         int n = arr == null ? 0 : arr.length();
         if (n == 0) {
-            TextView hello = Ui.text(a, "👋 שלום! כתבו לנו כאן כל שאלה, הקליטו הודעה קולית 🎤 או שלחו תמונה, סרטון או קובץ, והצוות יענה בהקדם.", 13.5f, Ui.dark ? Ui.c("#ffd279") : Ui.c("#54656f"), 500);
+            TextView hello = Ui.text(a, admin() ? "אין עדיין הודעות עם " + peerName + ". כתבו, הקליטו 🎤 או שלחו תמונה, סרטון או קובץ." : "👋 שלום! כתבו לנו כאן כל שאלה, הקליטו הודעה קולית 🎤 או שלחו תמונה, סרטון או קובץ, והצוות יענה בהקדם.", 13.5f, Ui.dark ? Ui.c("#ffd279") : Ui.c("#54656f"), 500);
             hello.setGravity(Gravity.CENTER);
             hello.setPadding(Ui.dp(a, 16), Ui.dp(a, 10), Ui.dp(a, 16), Ui.dp(a, 10));
             hello.setBackground(Ui.round(Ui.dark ? Ui.c("#182229") : Ui.c("#fff3c4"), Ui.dp(a, 10)));
@@ -226,14 +304,14 @@ public class ChatPage extends Page {
         String lastDay = "";
         for (int i = 0; i < n; i++) {
             JSONObject m = arr.optJSONObject(i);
-            String at = m.optString("createdAt");
+            String at = timeOf(m);
             String day = at.length() >= 10 ? at.substring(0, 10) : "";
             if (!day.equals(lastDay)) {
                 lastDay = day;
                 list.addView(Bubbles.bubble(a, false, null, 0, dayLabel(day), "", null, null, null, true));
             }
-            boolean mine = "user".equals(m.optString("sender"));
-            boolean deleted = m.optBoolean("isDeleted");
+            boolean mine = (admin() ? "admin" : "user").equals(m.optString("sender"));
+            boolean deleted = isDeleted(m);
             JSONObject file = deleted ? null : m.optJSONObject("file");
             long id = m.optLong("id");
             String type = file == null ? "" : file.optString("type");
@@ -243,9 +321,9 @@ public class ChatPage extends Page {
             boolean videoThumb = available && type.startsWith("video/") && !file.optString("thumbUrl", "").isEmpty();
             String fileName = file == null || image || audio || videoThumb ? null : fileLabel(file);
             View.OnClickListener open = file == null ? null : v -> openFile(id, file);
-            String status = mine ? (m.optBoolean("isRead") ? "✓✓" : "✓") : null;
-            String text = deleted ? "ההודעה נמחקה" : m.optString("text", "");
-            View row = Bubbles.bubble(a, mine, mine ? null : "צוות סלומון", Ui.ACCENT, text, Fmt.time(at), status, fileName, open, false);
+            String status = mine ? (isRead(m) ? "✓✓" : "✓") : null;
+            String text = deleted ? "🚫 ההודעה נמחקה" : textOf(m);
+            View row = Bubbles.bubble(a, mine, mine ? null : (admin() ? null : "צוות סלומון"), Ui.ACCENT, text, Fmt.time(at), status, fileName, open, false);
             if (image) addPicture(row, mine, file, open, false);
             else if (videoThumb) addPicture(row, mine, file, open, true);
             else if (audio) {
@@ -343,7 +421,7 @@ public class ChatPage extends Page {
         }
         JSONObject b = new JSONObject();
         try { b.put("messageId", messageId); } catch (Exception ignored) { }
-        Api.post("/chat/file-link", b, r -> {
+        call("/chat/file-link", b, r -> {
             String u = r.data.optString("url", "");
             if (r.ok && !u.isEmpty()) cb.accept(u.startsWith("http") ? u : "https://smti.uk" + u);
             else {
@@ -382,7 +460,7 @@ public class ChatPage extends Page {
         addRow(box, R.drawable.ic_play, Ui.HUE_AMBER, "צילום סרטון", null, () -> capture(true), d);
         addRow(box, R.drawable.ic_mic, Ui.HUE_GREEN, "הקלטה קולית", null, this::startRecording, d);
         addRow(box, R.drawable.ic_file, Ui.HUE_BLUE, "קובץ מהטלפון", "PDF, מסמך, שמע ועוד", this::pickFile, d);
-        d[0] = Ui.sheet(a, "שליחה לצוות", box);
+        d[0] = Ui.sheet(a, admin() ? "שליחה ל" + peerName : "שליחה לצוות", box);
         d[0].show();
     }
 
@@ -477,7 +555,7 @@ public class ChatPage extends Page {
         String caption = input.getText().toString().trim();
         String kind = mime.startsWith("image/") ? "📷 תמונה" : mime.startsWith("video/") ? "🎬 סרטון" : mime.startsWith("audio/") ? "🎧 " + name : "📎 " + name;
         new android.app.AlertDialog.Builder(a)
-                .setTitle("לשלוח לצוות?")
+                .setTitle(admin() ? "לשלוח ל" + peerName + "?" : "לשלוח לצוות?")
                 .setMessage(kind + (size > 0 ? "  ·  " + sizeLabel(size) : "") + (caption.isEmpty() ? "" : "\n\nעם ההודעה: " + caption))
                 .setPositiveButton("שליחה", (d, w) -> upload(uri, local, name, mime, caption, size))
                 .setNegativeButton("ביטול", (d, w) -> { if (local != null) local.delete(); })
@@ -535,9 +613,15 @@ public class ChatPage extends Page {
             if (!caption.isEmpty()) fields.put("text", caption);
             if (meta != null) fields.put("meta", meta);
             String label = mime.startsWith("audio/") ? "ההקלטה" : mime.startsWith("video/") ? "הסרטון" : mime.startsWith("image/") ? "התמונה" : "הקובץ";
-            h.post(() -> {
+            h.post(() -> withUploadAuth(fields, fail -> {
+                if (fail != null) {
+                    uploading.setVisibility(View.GONE);
+                    file.delete();
+                    Toast.makeText(a, fail, Toast.LENGTH_LONG).show();
+                    return;
+                }
                 uploading.setText("שולח את " + label + "…");
-                Api.uploadTo("/chat/send-file", file, name, mime, fields, thumb,
+                Api.uploadTo(admin() ? "/admin/chat/send-file" : "/chat/send-file", file, name, mime, fields, thumb,
                         p -> uploading.setText("שולח את " + label + "…  " + p + "%"),
                         r -> {
                             uploading.setVisibility(View.GONE);
@@ -550,7 +634,7 @@ public class ChatPage extends Page {
                             Toast.makeText(a, label + " נשלח" + (label.equals("ההקלטה") || label.equals("התמונה") ? "ה" : "") + " ✓", Toast.LENGTH_SHORT).show();
                             load(true);
                         });
-            });
+            }));
         }).start();
     }
 
@@ -564,11 +648,23 @@ public class ChatPage extends Page {
             if (!caption.isEmpty()) fields.put("text", caption);
             if (meta != null) fields.put("meta", meta);
             Api.Source src = local != null ? () -> new java.io.FileInputStream(local) : () -> a.getContentResolver().openInputStream(uri);
-            h.post(() -> {
+            h.post(() -> withUploadAuth(fields, fail -> {
+                if (fail != null) {
+                    uploading.setVisibility(View.GONE);
+                    if (local != null) local.delete();
+                    Toast.makeText(a, fail, Toast.LENGTH_LONG).show();
+                    return;
+                }
                 uploading.setText("שולח את " + label + " (" + sizeLabel(size) + ")…");
                 a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                java.util.Map<String, String> auth = null;
+                if (admin()) {
+                    auth = new java.util.HashMap<>();
+                    auth.put("adminToken", Store.adminToken());
+                    auth.put("targetPhone", peer);
+                }
                 Api.uploadChunked(src, size, name, mime, fields, thumb,
-                        p -> uploading.setText("שולח את " + label + " (" + sizeLabel(size) + ")…  " + p + "%  ·  השאירו את המסך פתוח"),
+                        p -> uploading.setText("שולח את " + label + " (" + sizeLabel(size) + ")…  " + p + "%  ·  השאירו את המסך פתוח"), auth,
                         r -> {
                             a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                             uploading.setVisibility(View.GONE);
@@ -581,8 +677,25 @@ public class ChatPage extends Page {
                             Toast.makeText(a, label + " נשלח ✓", Toast.LENGTH_SHORT).show();
                             load(true);
                         });
-            });
+            }));
         }).start();
+    }
+
+    /** Manager uploads carry the manager session and the customer's phone (checked to be alive first). */
+    private void withUploadAuth(java.util.Map<String, String> fields, Consumer<String> then) {
+        if (!admin()) {
+            then.accept(null);
+            return;
+        }
+        AdminApi.ready(r -> {
+            if (!r.ok) {
+                then.accept(r.error == null ? "אין חיבור לאינטרנט" : r.error);
+                return;
+            }
+            fields.put("adminToken", Store.adminToken());
+            fields.put("targetPhone", peer);
+            then.accept(null);
+        });
     }
 
     // ---------------------------------------------------------------- voice recording
@@ -734,7 +847,7 @@ public class ChatPage extends Page {
         typingSentAt = 0;
         JSONObject b = new JSONObject();
         try { b.put("text", text); } catch (Exception ignored) { }
-        Api.post("/chat/send", b, r -> {
+        call("/chat/send", b, r -> {
             if (!r.ok) {
                 input.setText(text);
                 Toast.makeText(a, r.error, Toast.LENGTH_SHORT).show();
