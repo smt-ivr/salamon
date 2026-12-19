@@ -132,7 +132,7 @@ public class SupportInboxPage extends Page {
     private void paintChips() {
         for (int i = 0; i < 3; i++) {
             boolean on = i == filter;
-            chips[i].setTextColor(on ? (Ui.dark ? Ui.c("#d9fdd3") : Ui.c("#008069")) : Ui.TEXT2);
+            chips[i].setTextColor(on ? (Ui.dark ? Ui.c("#d9fdd3") : Ui.blend(Ui.ACCENT, Color.BLACK, 0.12f)) : Ui.TEXT2);
             chips[i].setBackground(Ui.round(on ? (Ui.dark ? Ui.c("#0a332c") : Ui.c("#d9fdd3")) : (Ui.dark ? Ui.c("#202c33") : Ui.c("#f0f2f5")), Ui.dp(a, 999)));
         }
     }
@@ -206,7 +206,7 @@ public class SupportInboxPage extends Page {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         android.app.Dialog[] d = new android.app.Dialog[1];
-        row(box, d, R.drawable.ic_bolt, Ui.HUE_AMBER, pinned ? "ביטול הצמדה" : "הצמדה למעלה", () -> meta(phone, "pinned", !pinned));
+        row(box, d, R.drawable.ic_pin, Ui.HUE_AMBER, pinned ? "ביטול הצמדה" : "הצמדה למעלה", () -> meta(phone, "pinned", !pinned));
         row(box, d, R.drawable.ic_file, Ui.HUE_SLATE, archived ? "הוצאה מהארכיון" : "העברה לארכיון", () -> meta(phone, "archived", !archived));
         row(box, d, R.drawable.ic_chat, Ui.HUE_GREEN, "סימון כלא נקרא", () -> {
             JSONObject b = new JSONObject();
@@ -277,7 +277,7 @@ public class SupportInboxPage extends Page {
 
             LinearLayout mid = new LinearLayout(a);
             mid.setOrientation(LinearLayout.VERTICAL);
-            mid.setPadding(Ui.dp(a, 12), 0, 0, 0);
+            mid.setPaddingRelative(Ui.dp(a, 12), 0, 0, 0);
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
             name = Ui.oneLine(Ui.text(a, "", 16, Ui.TEXT, 600));
@@ -289,7 +289,7 @@ public class SupportInboxPage extends Page {
             bottom.setGravity(Gravity.CENTER_VERTICAL);
             preview = Ui.oneLine(Ui.text(a, "", 14, Ui.TEXT3, 400));
             bottom.addView(preview, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            pin.setImageResource(R.drawable.ic_bolt);
+            pin.setImageResource(R.drawable.ic_pin);
             pin.setColorFilter(Ui.TEXT3, PorterDuff.Mode.SRC_IN);
             bottom.addView(pin, new LinearLayout.LayoutParams(Ui.dp(a, 16), Ui.dp(a, 16)));
             badge = Ui.text(a, "", 12, Color.WHITE, 700);

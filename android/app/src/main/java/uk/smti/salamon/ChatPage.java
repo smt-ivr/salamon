@@ -268,7 +268,7 @@ public class ChatPage extends Page {
         if (!admin()) {
             boolean adminTyping = d.optBoolean("adminTyping");
             typing.setText(adminTyping ? "מקליד/ה…" : "בדרך כלל עונים תוך זמן קצר");
-            typing.setTextColor(adminTyping ? Ui.c("#00a884") : Ui.TEXT3);
+            typing.setTextColor(adminTyping ? Ui.ACCENT : Ui.TEXT3);
             return;
         }
         JSONObject p = d.optJSONObject("presence");
@@ -276,10 +276,10 @@ public class ChatPage extends Page {
         int color = Ui.TEXT3;
         if (d.optBoolean("userTyping")) {
             line = "מקליד/ה…";
-            color = Ui.c("#00a884");
+            color = Ui.ACCENT;
         } else if (p != null && p.optBoolean("online")) {
             line = "מחובר/ת עכשיו";
-            color = Ui.c("#00a884");
+            color = Ui.ACCENT;
         } else if (p != null && !p.optString("lastSeenAt", "").isEmpty() && !"null".equals(p.optString("lastSeenAt"))) {
             line = "נראה/תה לאחרונה " + Fmt.when(p.optString("lastSeenAt"));
         } else {
@@ -735,7 +735,7 @@ public class ChatPage extends Page {
         field.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         rb.addView(field, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         FrameLayout send = new FrameLayout(a);
-        send.setBackground(Ui.gradient(Ui.c("#00a884"), Ui.c("#008069"), Ui.dp(a, 999)));
+        send.setBackground(Ui.gradient(Ui.blend(Ui.ACCENT, Color.WHITE, 0.10f), Ui.blend(Ui.ACCENT, Color.BLACK, 0.12f), Ui.dp(a, 999)));
         send.setElevation(Ui.dp(a, 2));
         send.setForeground(Ui.ripple(null));
         ImageView ic = new ImageView(a);

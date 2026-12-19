@@ -79,7 +79,7 @@ public class PageActivity extends BaseActivity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Ui.HEADER);
+        bar.setBackground(Ui.headerBg(this));
         bar.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 16), 0);
         bar.setElevation(Ui.dp(this, 2));
         ImageView back = new ImageView(this);
@@ -98,7 +98,7 @@ public class PageActivity extends BaseActivity {
             bar.addView(Ui.avatar(this, sup ? title : "צוות סלומון", 40));
             LinearLayout tt = new LinearLayout(this);
             tt.setOrientation(LinearLayout.VERTICAL);
-            tt.setPadding(Ui.dp(this, 10), 0, 0, 0);
+            tt.setPaddingRelative(Ui.dp(this, 10), 0, 0, 0);
             tt.addView(Ui.oneLine(Ui.text(this, sup ? title : "צוות עכשיו סלומון", 16.5f, Ui.TEXT, 700)));
             subtitle = Ui.oneLine(Ui.text(this, sup ? "" : "בדרך כלל עונים תוך זמן קצר", 12.5f, Ui.TEXT3, 400));
             tt.addView(subtitle);

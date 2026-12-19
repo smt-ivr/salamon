@@ -75,7 +75,7 @@ public final class Bubbles {
             TextView fn = Ui.text(ctx, file, 14, Ui.TEXT, 500);
             fn.setMaxLines(2);
             fn.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            fn.setPadding(Ui.dp(ctx, 10), 0, 0, 0);
+            fn.setPaddingRelative(Ui.dp(ctx, 10), 0, 0, 0);
             f.addView(fn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             if (onFile != null) {
                 f.setOnClickListener(onFile);
@@ -134,7 +134,7 @@ public final class Bubbles {
         field.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         bar.addView(field, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         FrameLayout send = new FrameLayout(ctx);
-        send.setBackground(Ui.gradient(Ui.c("#00a884"), Ui.c("#008069"), Ui.dp(ctx, 999)));
+        send.setBackground(Ui.gradient(Ui.blend(Ui.ACCENT, Color.WHITE, 0.10f), Ui.blend(Ui.ACCENT, Color.BLACK, 0.12f), Ui.dp(ctx, 999)));
         send.setElevation(Ui.dp(ctx, 2));
         send.setForeground(Ui.ripple(null));
         ImageView ic = new ImageView(ctx);
@@ -247,7 +247,7 @@ public final class Bubbles {
         Wallpaper(Context ctx) {
             int[] res = {R.drawable.ic_chat, R.drawable.ic_bell, R.drawable.ic_mic, R.drawable.ic_megaphone, R.drawable.ic_headset, R.drawable.ic_phone, R.drawable.ic_groups};
             icons = new Drawable[res.length];
-            int tint = Ui.dark ? 0x10FFFFFF : 0x12000000;
+            int tint = Ui.dark ? 0x0AFFFFFF : 0x0A0F2A4A;
             for (int i = 0; i < res.length; i++) {
                 icons[i] = ctx.getDrawable(res[i]).mutate();
                 icons[i].setColorFilter(tint, PorterDuff.Mode.SRC_IN);

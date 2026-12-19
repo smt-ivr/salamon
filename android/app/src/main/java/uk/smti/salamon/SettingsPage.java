@@ -61,7 +61,7 @@ public class SettingsPage extends Page {
         prof.addView(Ui.avatar(a, name.isEmpty() ? u.optString("phone", "?") : name, 54));
         LinearLayout pt = new LinearLayout(a);
         pt.setOrientation(LinearLayout.VERTICAL);
-        pt.setPadding(Ui.dp(a, 14), 0, 0, 0);
+        pt.setPaddingRelative(Ui.dp(a, 14), 0, 0, 0);
         pt.addView(Ui.text(a, name.isEmpty() ? "החשבון שלי" : name, 18, Ui.TEXT, 700));
         TextView ph = Ui.text(a, u.optString("phone", ""), 14, Ui.TEXT3, 400);
         ph.setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -88,6 +88,7 @@ public class SettingsPage extends Page {
         n.addView(toggle("תשובות מהצוות בצ׳אט", "chat"));
         n.addView(toggle("הודעות בקבוצות", "groups"));
         LinearLayout btns = new LinearLayout(a);
+        btns.setOrientation(LinearLayout.VERTICAL);
         Button test = Ui.button(a, "שליחת התראת בדיקה", false);
         test.setTextSize(14);
         test.setOnClickListener(v -> {
@@ -97,15 +98,15 @@ public class SettingsPage extends Page {
                 Toast.makeText(a, r.ok ? "נשלחה. היא אמורה להופיע בעוד רגע." : r.error, Toast.LENGTH_LONG).show();
             });
         });
-        btns.addView(test, new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1));
-        btns.addView(new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
+        btns.addView(test, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 48)));
+        btns.addView(new View(a), new LinearLayout.LayoutParams(1, Ui.dp(a, 8)));
         Button sys = Ui.button(a, "הגדרות התראות", false);
         sys.setTextSize(14);
         sys.setOnClickListener(v -> {
             Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, a.getPackageName());
             try { a.startActivity(i); } catch (Exception ignored) { }
         });
-        btns.addView(sys, new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1));
+        btns.addView(sys, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 48)));
         n.addView(btns, Ui.wide(a, 12, 0));
         col.addView(n, Ui.wide(a, 0, 16));
 

@@ -57,22 +57,24 @@ public final class Ui {
         NAVY = c("#0b1f3a");
         PLAY_IN = c("#0284c7");
         PLAY_OUT = c("#16a34a");
+        // the website's look (v2): light airy background, white cards, deep navy text, green accent
         if (dark) {
-            HEADER = c("#202c33"); CHAT_BG = c("#0b141a"); BUBBLE_IN = c("#202c33"); BUBBLE_OUT = c("#005c4b");
-            NAME_IN = c("#53bdeb"); NAME_OUT = c("#7ee0b0"); META = c("#8696a0"); TRACK = c("#3b4a54");
+            HEADER = c("#121a2b"); CHAT_BG = c("#0b1120"); BUBBLE_IN = c("#1a2438"); BUBBLE_OUT = c("#14532d");
+            NAME_IN = c("#60a5fa"); NAME_OUT = c("#6ee7b7"); META = c("#8a96ae"); TRACK = c("#2d3a57");
         } else {
-            HEADER = c("#f0f2f5"); CHAT_BG = c("#efeae2"); BUBBLE_IN = Color.WHITE; BUBBLE_OUT = c("#dcf8c6");
-            NAME_IN = c("#0f766e"); NAME_OUT = c("#027eb5"); META = c("#667781"); TRACK = c("#cbd5e1");
+            HEADER = Color.WHITE; CHAT_BG = c("#eef2f7"); BUBBLE_IN = Color.WHITE; BUBBLE_OUT = c("#dcfce7");
+            NAME_IN = c("#0f766e"); NAME_OUT = c("#15803d"); META = c("#7a849a"); TRACK = c("#dbe2ec");
         }
         if (dark) {
-            BG = c("#111b21"); BG2 = c("#182229"); CARD = c("#202c33");
-            TEXT = c("#e9edef"); TEXT2 = c("#d1d7db"); TEXT3 = c("#8696a0"); LINE = c("#2a3942");
+            BG = c("#0a0f1c"); BG2 = c("#0f1626"); CARD = c("#121a2b");
+            TEXT = c("#eef2fb"); TEXT2 = c("#b7c1d6"); TEXT3 = c("#7d89a3"); LINE = c("#222d45");
             GOOD = c("#34d399"); WARN = c("#fbbf24"); BAD = c("#fb7185"); INFO = c("#60a5fa");
-            GOOD_SOFT = c("#1A34D399"); WARN_SOFT = c("#24F59E0B"); BAD_SOFT = c("#24F43F5E"); INFO_SOFT = c("#293B82F6");
-            ACCENT_SOFT = c("#2616A34A");
+            GOOD_SOFT = c("#2434D399"); WARN_SOFT = c("#24F59E0B"); BAD_SOFT = c("#24F43F5E"); INFO_SOFT = c("#293B82F6");
+            ACCENT = c("#22c55e");
+            ACCENT_SOFT = c("#2622C55E");
         } else {
-            BG = c("#f0f2f5"); BG2 = c("#e9edef"); CARD = Color.WHITE;
-            TEXT = c("#111b21"); TEXT2 = c("#3b4a54"); TEXT3 = c("#54656f"); LINE = c("#d1d7db");
+            BG = c("#f4f6fb"); BG2 = c("#eceff6"); CARD = Color.WHITE;
+            TEXT = c("#0d1324"); TEXT2 = c("#3c465c"); TEXT3 = c("#7a849a"); LINE = c("#e4e8f0");
             GOOD = c("#16a34a"); WARN = c("#c2760c"); BAD = c("#dc2645"); INFO = c("#2563eb");
             GOOD_SOFT = c("#e8f7ee"); WARN_SOFT = c("#fff4e2"); BAD_SOFT = c("#fdecef"); INFO_SOFT = c("#e9f0ff");
             ACCENT_SOFT = c("#2116A34A");
@@ -239,15 +241,36 @@ public final class Ui {
         return Color.rgb(r, g, bl);
     }
 
+    /** White bar with a hairline under it (screen headers). */
+    public static Drawable headerBg(Context ctx) {
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(LINE);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(HEADER);
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{line, fill});
+        l.setLayerInset(1, 0, 0, 0, Math.max(1, dp(ctx, 1) / 2 + (dark ? 0 : 0)));
+        return l;
+    }
+
+    /** White panel with a hairline above it (the bottom bars). */
+    public static Drawable footerBg(Context ctx) {
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(LINE);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(HEADER);
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{line, fill});
+        l.setLayerInset(1, 0, Math.max(1, dp(ctx, 1) / 2), 0, 0);
+        return l;
+    }
+
     // ------------------------------------------------------------------ premium icons
 
     /** Icon in a soft tinted circle with a fine ring, the icon in the deep tone (header buttons). */
     public static android.widget.FrameLayout iconChip(Context ctx, int iconRes, int hue, int sizeDp) {
         android.widget.FrameLayout f = new android.widget.FrameLayout(ctx);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(hue, dark ? 0.30f : 0.20f), withAlpha(hue, dark ? 0.14f : 0.07f)});
+        GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke(Math.max(1, dp(ctx, 1)), withAlpha(hue, dark ? 0.40f : 0.22f));
+        bg.setColor(withAlpha(hue, dark ? 0.22f : 0.11f));
         f.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(withAlpha(hue, 0.25f)), bg, null));
         android.widget.ImageView ic = new android.widget.ImageView(ctx);
         ic.setImageResource(iconRes);
@@ -289,7 +312,7 @@ public final class Ui {
         row.addView(iconTile(ctx, iconRes, hue, 40), new LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40)));
         LinearLayout t = new LinearLayout(ctx);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(ctx, 14), 0, 0, 0);
+        t.setPaddingRelative(dp(ctx, 14), 0, 0, 0);
         t.addView(text(ctx, title, 15.5f, TEXT, 600));
         if (subtitle != null && !subtitle.isEmpty()) t.addView(text(ctx, subtitle, 12.5f, TEXT3, 400));
         row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
