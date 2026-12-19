@@ -74,8 +74,9 @@ public class MainActivity extends BaseActivity {
     /** Controls of each bubble's player, by file id. */
     private static final class Controls {
         ImageView btn;
-        SeekBar seek;
+        WaveView seek;
         TextView cur;
+        String idle = "";
         boolean outgoing;
     }
 
@@ -273,64 +274,74 @@ public class MainActivity extends BaseActivity {
     private void build() {
         built = true;
         root.removeAllViews();
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(Bubbles.wallpaper(this));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // header (like .chat-header-fixed)
+        // header: v2 .topbar (grey bar, round logo, title + participants, plain icons)
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackground(Ui.headerBg(this));
-        header.setElevation(Ui.dark ? 0 : Ui.dp(this, 3));
-        header.setPaddingRelative(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        header.setPaddingRelative(Ui.dp(this, 10), 0, Ui.dp(this, 6), 0);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        logo.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 14)));
+        logo.setBackground(Ui.circle(Color.WHITE));
         logo.setClipToOutline(true);
-        logo.setElevation(Ui.dp(this, 2));
-        header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPaddingRelative(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
-        titles.addView(Ui.text(this, "עכשיו סלומון", 19, Ui.TEXT, 700));
-        LinearLayout statRow = new LinearLayout(this);
-        statRow.setGravity(Gravity.CENTER_VERTICAL);
-        View live = new View(this);
-        live.setBackground(Ui.circle(Ui.GOOD));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.dp(this, 7), Ui.dp(this, 7));
-        llp.setMarginEnd(Ui.dp(this, 6));
-        statRow.addView(live, llp);
-        stats = Ui.oneLine(Ui.text(this, "טוען משתתפים…", 13, Ui.TEXT3, 400));
-        statRow.addView(stats, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        titles.addView(statRow);
+        titles.setPaddingRelative(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
+        titles.addView(Ui.oneLine(Ui.text(this, "עכשיו סלומון", 16, Ui.WA_TEXT, 500)));
+        stats = Ui.oneLine(Ui.text(this, "טוען משתתפים…", 12.8f, Ui.WA_SUB, 400));
+        titles.addView(stats);
         // tap "participants" = everyone in the system
-        titles.setBackground(Ui.ripple(null));
         titles.setOnClickListener(v -> PageActivity.open(this, "members"));
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        announceBtn = headerIcon(R.drawable.ic_megaphone, Ui.HUE_AMBER, "מודעה", v -> showAnnouncement());
+        announceBtn = headerIcon(R.drawable.ic_megaphone, "מודעה", v -> showAnnouncement());
         announceBtn.setVisibility(View.GONE);
         header.addView(announceBtn);
-        groupsBtn = headerIcon(R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", v -> WebActivity.openGroups(this, null));
+        groupsBtn = headerIcon(R.drawable.ic_groups, "קבוצות", v -> WebActivity.openGroups(this, null));
         header.addView(groupsBtn);
         FrameLayout chatWrap = new FrameLayout(this);
-        chatWrap.addView(headerIcon(R.drawable.ic_headset, Ui.HUE_BLUE, Sync.isAdmin() ? "תמיכה · לקוחות" : "צ׳אט עם ההנהלה", v -> PageActivity.open(this, Sync.isAdmin() ? "support" : "chat")));
-        chatBadge = Ui.chip(this, "", Color.WHITE, Ui.BAD);
-        chatBadge.setTextSize(10);
+        chatWrap.addView(headerIcon(R.drawable.ic_headset, Sync.isAdmin() ? "תמיכה · לקוחות" : "צ׳אט עם ההנהלה", v -> PageActivity.open(this, Sync.isAdmin() ? "support" : "chat")));
+        chatBadge = Ui.text(this, "", 10, Color.WHITE, 700);
+        chatBadge.setGravity(Gravity.CENTER);
+        chatBadge.setMinWidth(Ui.dp(this, 16));
+        chatBadge.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        chatBadge.setBackground(Ui.round(Ui.GREEN, Ui.dp(this, 999), Ui.HEADER, Ui.dp(this, 2)));
         chatBadge.setVisibility(View.GONE);
-        chatWrap.addView(chatBadge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
+        FrameLayout.LayoutParams cblp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 18), Gravity.TOP | Gravity.END);
+        cblp.topMargin = Ui.dp(this, 2);
+        chatWrap.addView(chatBadge, cblp);
         header.addView(chatWrap);
-        header.addView(headerIcon(R.drawable.ic_more, Ui.HUE_SLATE, "תפריט", this::showMenu));
-        col.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        header.addView(headerIcon(R.drawable.ic_settings, "הגדרות", v -> PageActivity.open(this, "settings")));
+        header.addView(headerIcon(R.drawable.ic_more, "תפריט", this::showMenu));
+        col.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 60)));
+
+        // filter chips: v2 .feed-bar
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setBackground(Ui.headerBg(this));
+        chipRow = new LinearLayout(this);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        chipRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        chipScroll.addView(chipRow);
+        col.addView(chipScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        renderChips();
+        // Hebrew: start from the first chip (on the right)
+        chipScroll.addOnLayoutChangeListener((v, l, t, r, btm, ol, ot, or, ob) -> {
+            if (r - l != or - ol) chipScroll.scrollTo(Math.max(0, chipRow.getWidth() - chipScroll.getWidth()), 0);
+        });
 
         // messages (like #messages-container)
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 14));
+        list.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 10));
         scroll.addView(list);
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         showLoading("טוען הודעות…");
@@ -338,8 +349,7 @@ public class MainActivity extends BaseActivity {
         // bottom bar (like #chat-upload-area)
         bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setBackground(Ui.footerBg(this));
-        bottom.setElevation(Ui.dark ? 0 : Ui.dp(this, 8));
+        // v2 .composer: on the wallpaper, white pill + green mic
         col.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         renderBottom();
 
@@ -351,14 +361,66 @@ public class MainActivity extends BaseActivity {
         scheduleAuto();
     }
 
-    private View headerIcon(int icon, int hue, String label, View.OnClickListener l) {
-        android.widget.FrameLayout b = Ui.iconChip(this, icon, hue, 42);
+    /** v2 .tb-actions .icon-btn: plain 40dp icon, no circle. */
+    private View headerIcon(int icon, String label, View.OnClickListener l) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(icon);
+        b.setColorFilter(Ui.WA_ICON, PorterDuff.Mode.SRC_IN);
+        int p = Ui.dp(this, 11);
+        b.setPadding(p, p, p, p);
+        b.setBackground(Ui.ripple(null));
         b.setContentDescription(label);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
-        lp.setMarginStart(Ui.dp(this, 6));
-        b.setLayoutParams(lp);
+        b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         return b;
+    }
+
+    // ------------------------------------------------------------------ filter chips (v2 feed-bar)
+
+    private LinearLayout chipRow;
+    private String filter = "all";
+
+    private boolean matches(JSONObject m, String f) {
+        boolean out = m.optBoolean("isOutgoing");
+        String web = m.optString("fromWebType", "");
+        boolean fromWeb = !web.isEmpty() && !"false".equals(web);
+        switch (f) {
+            case "unheard": return !out && !m.optBoolean("heardByMe");
+            case "mine": return out;
+            case "phone": return !fromWeb;
+            case "web": return fromWeb;
+            default: return true;
+        }
+    }
+
+    private void renderChips() {
+        if (chipRow == null) return;
+        chipRow.removeAllViews();
+        String[][] chips = {{"all", "הכל"}, {"unheard", "לא שמעתי"}, {"mine", "שלי"}, {"phone", "מהטלפון"}, {"web", "מהאתר"}};
+        for (String[] c : chips) {
+            boolean on = c[0].equals(filter);
+            int n = 0;
+            for (JSONObject m : items) if (matches(m, c[0])) n++;
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(c[1]);
+            if (!"all".equals(c[0]) && n > 0) {
+                int st = sb.length();
+                sb.append("  ").append(String.valueOf(n));
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.9f), st, sb.length(), 0);
+                if (!on) sb.setSpan(new android.text.style.ForegroundColorSpan(Ui.WA_SUB), st, sb.length(), 0);
+            }
+            TextView t = Ui.text(this, sb, 13.4f, on ? Ui.GREEN : Ui.WA_SUB, on ? 600 : 500);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+            t.setBackground(Ui.ripple(Ui.round(on ? Ui.blend(Ui.WA_SIDE, Ui.GREEN, 0.18f) : Ui.WA_SIDE, Ui.dp(this, 18))));
+            t.setOnClickListener(v -> {
+                filter = c[0];
+                renderChips();
+                render(Scroll.BOTTOM);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 32));
+            lp.setMarginEnd(Ui.dp(this, 8));
+            chipRow.addView(t, lp);
+        }
     }
 
     private void updateHeader(JSONObject cfg) {
@@ -445,14 +507,32 @@ public class MainActivity extends BaseActivity {
     private void showLoading(String text) {
         list.removeAllViews();
         controls.clear();
-        TextView t = Ui.text(this, text, 14, Ui.TEXT3, 500);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        t.setBackground(Ui.round(Ui.dark ? Ui.HEADER : 0xE6FFFFFF, Ui.dp(this, 10)));
+        TextView t = sysNote(text);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         lp.topMargin = Ui.dp(this, 30);
         list.addView(t, lp);
+    }
+
+    /** v2 .sys-note: small yellow note in the middle. */
+    private TextView sysNote(String text) {
+        TextView t = Ui.text(this, text, 13.4f, Ui.WA_SYS_TEXT, 400);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
+        t.setBackground(bubbleBg(Ui.WA_SYS, Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8)));
+        return t;
+    }
+
+    /** A rounded shape with the site's hairline shadow under it (box-shadow 0 1px .5px rgba(11,20,26,.13)). */
+    private android.graphics.drawable.Drawable bubbleBg(int color, float tl, float tr, float br, float bl) {
+        float[] radii = {tl, tl, tr, tr, br, br, bl, bl};
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setColor(color);
+        fill.setCornerRadii(radii);
+        android.graphics.drawable.GradientDrawable sh = new android.graphics.drawable.GradientDrawable();
+        sh.setColor(Ui.dark ? 0x40000000 : 0x210B141A);
+        sh.setCornerRadii(radii);
+        return Ui.softShadow(fill, sh, this);
     }
 
     /** Reloads the first page. Silent refreshes skip while something is playing, like the site. */
@@ -570,23 +650,46 @@ public class MainActivity extends BaseActivity {
             return;
         }
         moreBtn = null;
+        renderChips();
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.gravity = Gravity.CENTER_HORIZONTAL;
+        olp.topMargin = Ui.dp(this, 6);
+        olp.bottomMargin = Ui.dp(this, 4);
         if (!noMore) {
-            moreBtn = Ui.button(this, "טען הודעות קודמות", false);
-            moreBtn.setTextSize(14);
+            // v2 .older-btn
+            moreBtn = new Button(this);
+            moreBtn.setAllCaps(false);
+            moreBtn.setStateListAnimator(null);
+            moreBtn.setText("טעינת הודעות קודמות");
+            moreBtn.setTypeface(Ui.font(600));
+            moreBtn.setTextSize(13.8f);
+            moreBtn.setTextColor(Ui.GREEN);
+            moreBtn.setMinHeight(0);
+            moreBtn.setMinimumHeight(0);
+            moreBtn.setPadding(Ui.dp(this, 16), Ui.dp(this, 7), Ui.dp(this, 16), Ui.dp(this, 7));
+            moreBtn.setBackground(Ui.ripple(bubbleBg(Ui.WA_DAY, Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18))));
             moreBtn.setOnClickListener(v -> loadMore());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 42));
-            lp.gravity = Gravity.CENTER_HORIZONTAL;
-            lp.bottomMargin = Ui.dp(this, 6);
-            list.addView(moreBtn, lp);
+            list.addView(moreBtn, olp);
+        } else {
+            list.addView(sysNote("🔒 אלה כל ההודעות"), olp);
         }
+        int shown = 0;
         String lastDate = null;
         for (int i = items.size() - 1; i >= 0; i--) {
             JSONObject m = items.get(i);
+            if (!matches(m, filter)) continue;
+            shown++;
             String mtime = m.optString("mtime", "");
             String date = mtime.contains(" ") ? mtime.substring(0, mtime.indexOf(' ')) : mtime;
             if (!date.equals(lastDate)) list.addView(divider(date));
             lastDate = date;
             list.addView(bubble(m));
+        }
+        if (shown == 0) {
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            elp.gravity = Gravity.CENTER_HORIZONTAL;
+            elp.topMargin = Ui.dp(this, 10);
+            list.addView(sysNote("unheard".equals(filter) ? "🎉 שמעת את כל ההודעות" : "אין הודעות כאן עדיין"), elp);
         }
         playerChanged();
         loadMessageStats(items);
@@ -596,150 +699,167 @@ public class MainActivity extends BaseActivity {
         });
     }
 
+    /** v2 .day: white chip with the day name. */
     private View divider(String date) {
-        TextView t = Ui.text(this, ChatPage.dayLabel(date), 12.5f, Ui.TEXT2, 600);
-        t.setPadding(Ui.dp(this, 14), Ui.dp(this, 5), Ui.dp(this, 14), Ui.dp(this, 5));
-        t.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 999), Ui.LINE, Math.max(1, Ui.dp(this, 1) / 2)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        lp.setMargins(0, Ui.dp(this, 14), 0, Ui.dp(this, 8));
-        t.setLayoutParams(lp);
-        return t;
+        return Bubbles.bubble(this, false, null, 0, ChatPage.dayLabel(date), "", null, null, null, true);
     }
 
-    /** One voice message: a clean card like on the website (who, player, listens, time). */
+    /** v2 .stat-btn content: globe N | phone N (grey icons). */
+    private CharSequence statsText(int web, int phone) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        appendIcon(sb, R.drawable.ic_globe);
+        sb.append(" ").append(String.valueOf(web)).append("  |  ");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(Ui.withAlpha(Ui.WA_SUB, 0.45f)), sb.length() - 3, sb.length() - 2, 0);
+        appendIcon(sb, R.drawable.ic_phone);
+        sb.append(" ").append(String.valueOf(phone));
+        return sb;
+    }
+
+    private void appendIcon(android.text.SpannableStringBuilder sb, int res) {
+        android.graphics.drawable.Drawable d = getDrawable(res).mutate();
+        d.setColorFilter(Ui.WA_SUB, PorterDuff.Mode.SRC_IN);
+        int sz = Ui.dp(this, 11.5f);
+        d.setBounds(0, 0, sz, sz);
+        int st = sb.length();
+        sb.append("\uFFFC");
+        sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE), st, sb.length(), 0);
+    }
+
+    /** One voice message, built like the website's (v2) bubble: name · source · #id, avatar + play + wave, length · listens · time. */
     private View bubble(JSONObject m) {
         String id = fileId(m);
         boolean out = m.optBoolean("isOutgoing");
+        boolean unheard = !out && !m.optBoolean("heardByMe");
         String sender = m.optString("valName", "מערכת");
         String fromWeb = m.optString("fromWebType", "");
         if ("false".equals(fromWeb)) fromWeb = "";
-        int tint = Ui.ACCENT;
+        int tail = Ui.dp(this, 8);
+        boolean tailRight = !out;
 
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
-        b.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 10));
-        b.setBackground(Ui.round(out ? Ui.BUBBLE_OUT : Ui.CARD, Ui.dp(this, 20), out ? Ui.withAlpha(Ui.ACCENT, Ui.dark ? 0.35f : 0.28f) : Ui.LINE, Math.max(1, Ui.dp(this, 1))));
-        b.setElevation(Ui.dark ? 0 : Ui.dp(this, 1.2f));
+        b.setPadding(Ui.dp(this, 8) + (tailRight ? 0 : tail), Ui.dp(this, 6), Ui.dp(this, 8) + (tailRight ? tail : 0), Ui.dp(this, 5));
+        b.setBackground(new Bubbles.TailBubble(out ? Ui.BUBBLE_OUT : Ui.BUBBLE_IN, Ui.dp(this, 8), tail, tailRight));
 
-        // top: avatar, sender + source · ID, delete
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(Ui.avatar(this, sender, 40));
-        LinearLayout who = new LinearLayout(this);
-        who.setOrientation(LinearLayout.VERTICAL);
-        who.setPaddingRelative(Ui.dp(this, 10), 0, Ui.dp(this, 6), 0);
-        who.addView(Ui.oneLine(Ui.text(this, out ? sender + " · אני" : sender, 15.5f, Ui.TEXT, 700)));
-        LinearLayout src = new LinearLayout(this);
-        src.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView si = new ImageView(this);
-        si.setImageResource(fromWeb.isEmpty() ? R.drawable.ic_phone : R.drawable.ic_globe);
-        si.setColorFilter(Ui.TEXT3, PorterDuff.Mode.SRC_IN);
-        src.addView(si, new LinearLayout.LayoutParams(Ui.dp(this, 13), Ui.dp(this, 13)));
-        TextView sl = Ui.text(this, (fromWeb.isEmpty() ? "מהטלפון" : "מהאתר") + "  ·  " + id, 12, Ui.TEXT3, 400);
-        sl.setPaddingRelative(Ui.dp(this, 5), 0, 0, 0);
-        src.setContentDescription(fromWeb.isEmpty() ? "הוקלטה בטלפון" : "הועלתה דרך האתר");
-        src.addView(sl);
-        who.addView(src);
-        top.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // head: name (in its colour) · source icon · #id · menu
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), Ui.dp(this, 2));
+        TextView name = Ui.oneLine(Ui.text(this, sender, 13.8f, Ui.colorFor(sender), 600));
+        head.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        ImageView src = new ImageView(this);
+        src.setImageResource("file".equals(fromWeb) ? R.drawable.ic_attach : !fromWeb.isEmpty() ? R.drawable.ic_mic : R.drawable.ic_phone);
+        src.setColorFilter(Ui.WA_SUB, PorterDuff.Mode.SRC_IN);
+        src.setContentDescription("file".equals(fromWeb) ? "הועלה כקובץ" : !fromWeb.isEmpty() ? "הוקלט באתר" : "הוקלט בטלפון");
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 12), Ui.dp(this, 12));
+        slp.setMarginStart(Ui.dp(this, 6));
+        head.addView(src, slp);
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        String num = id.replaceFirst("^0+(?=\\d)", "");
+        TextView idv = Ui.text(this, "#" + num, 11.5f, Ui.WA_SUB, 400);
+        idv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        idv.setTextDirection(View.TEXT_DIRECTION_LTR);
+        head.addView(idv);
         if (out || canDeleteAll()) {
-            ImageView del = new ImageView(this);
-            del.setImageResource(R.drawable.ic_trash);
-            del.setColorFilter(Ui.TEXT3, PorterDuff.Mode.SRC_IN);
-            int dp = Ui.dp(this, 8);
-            del.setPadding(dp, dp, dp, dp);
-            del.setBackground(Ui.ripple(null));
-            del.setContentDescription("מחיקת הודעה");
-            del.setOnClickListener(v -> attemptDelete(m.optString("name"), id, del));
-            top.addView(del, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+            ImageView menu = new ImageView(this);
+            menu.setImageResource(R.drawable.ic_chevron_down);
+            menu.setColorFilter(Ui.withAlpha(Ui.WA_SUB, 0.65f), PorterDuff.Mode.SRC_IN);
+            menu.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+            menu.setBackground(Ui.ripple(null));
+            menu.setContentDescription("אפשרויות");
+            menu.setOnClickListener(v -> {
+                android.widget.PopupMenu pm = new android.widget.PopupMenu(this, v);
+                pm.getMenu().add("מחיקת ההודעה");
+                pm.setOnMenuItemClickListener(it -> { attemptDelete(m.optString("name"), id, v); return true; });
+                pm.show();
+            });
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 22));
+            mlp.setMarginStart(Ui.dp(this, 4));
+            head.addView(menu, mlp);
         }
-        b.addView(top);
+        b.addView(head);
 
-        // player
-        LinearLayout player = new LinearLayout(this);
-        player.setGravity(Gravity.CENTER_VERTICAL);
-        player.setPadding(0, Ui.dp(this, 12), 0, 0);
+        // voice note: avatar with mic badge, play, wave
+        LinearLayout vn = new LinearLayout(this);
+        vn.setGravity(Gravity.CENTER_VERTICAL);
+        vn.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        FrameLayout side = new FrameLayout(this);
+        TextView av = Ui.avatar(this, sender, 50);
+        side.addView(av, new FrameLayout.LayoutParams(Ui.dp(this, 50), Ui.dp(this, 50), Gravity.CENTER));
+        ImageView mic = new ImageView(this);
+        mic.setImageResource(R.drawable.ic_mic);
+        mic.setColorFilter(unheard || out ? Ui.GREEN : Ui.WA_BLUE, PorterDuff.Mode.SRC_IN);
+        mic.setBackground(Ui.circle(out ? Ui.BUBBLE_OUT : Ui.BUBBLE_IN));
+        mic.setPadding(Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1), Ui.dp(this, 1));
+        side.addView(mic, new FrameLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18), Gravity.BOTTOM | Gravity.START));
+        vn.addView(side, new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52)));
         Controls c = new Controls();
         c.outgoing = out;
         c.btn = new ImageView(this);
         c.btn.setImageResource(R.drawable.ic_play);
-        c.btn.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
-        int pp = Ui.dp(this, 12);
+        c.btn.setColorFilter(unheard ? Ui.GREEN : Ui.WA_ICON, PorterDuff.Mode.SRC_IN);
+        int pp = Ui.dp(this, 5);
         c.btn.setPadding(pp, pp, pp, pp);
-        c.btn.setBackground(Ui.ripple(Ui.gradient(Ui.blend(tint, Color.WHITE, 0.12f), Ui.blend(tint, Color.BLACK, 0.12f), Ui.dp(this, 999))));
-        c.btn.setElevation(Ui.dp(this, 3));
+        c.btn.setBackground(Ui.ripple(null));
         c.btn.setContentDescription("השמעה");
-        c.btn.setOnClickListener(v -> Player.play(this, id, sender));
-        player.addView(c.btn, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
-        LinearLayout track = new LinearLayout(this);
-        track.setOrientation(LinearLayout.VERTICAL);
-        track.setPaddingRelative(Ui.dp(this, 4), 0, 0, 0);
-        c.seek = new SeekBar(this);
-        c.seek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        c.seek.setMax(1000);
-        c.seek.setProgressTintList(android.content.res.ColorStateList.valueOf(tint));
-        c.seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.TRACK));
-        c.seek.setThumbTintList(android.content.res.ColorStateList.valueOf(tint));
-        c.seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int p, boolean user) {
-                if (user && id.equals(Player.fileId) && Player.duration() > 0) Player.seekTo((int) ((long) Player.duration() * p / 1000));
-            }
-
-            public void onStartTrackingTouch(SeekBar s) {
-            }
-
-            public void onStopTrackingTouch(SeekBar s) {
-            }
+        c.btn.setOnClickListener(v -> {
+            try { m.put("heardByMe", true); } catch (Exception ignored) { }
+            Player.play(this, id, sender);
         });
-        track.addView(c.seek);
-        // times: elapsed on the left, length on the right (numbers read left to right)
-        LinearLayout times = new LinearLayout(this);
-        times.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        times.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-        c.cur = Ui.text(this, "0:00", 12, Ui.TEXT3, 500);
-        c.cur.setTextDirection(View.TEXT_DIRECTION_LTR);
-        c.cur.setGravity(Gravity.LEFT);
-        times.addView(c.cur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView len = Ui.text(this, m.optString("durationStr", "00:00"), 12, Ui.TEXT3, 500);
-        len.setTextDirection(View.TEXT_DIRECTION_LTR);
-        len.setGravity(Gravity.RIGHT);
-        times.addView(len, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        track.addView(times);
-        player.addView(track, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        b.addView(player);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36));
+        plp.setMarginStart(Ui.dp(this, 10));
+        plp.setMarginEnd(Ui.dp(this, 10));
+        vn.addView(c.btn, plp);
+        int doneColor = unheard || out ? (Ui.dark && out ? Ui.c("#b9f5d0") : Ui.GREEN) : Ui.WA_BLUE;
+        c.seek = new WaveView(this, id, 34, out ? Ui.WA_WAVE_OUT : Ui.WA_WAVE, doneColor);
+        c.seek.setOnSeek(pm -> {
+            if (id.equals(Player.fileId) && Player.duration() > 0) Player.seekTo((int) ((long) Player.duration() * pm / 1000));
+        });
+        vn.addView(c.seek, new LinearLayout.LayoutParams(0, Ui.dp(this, 30), 1));
+        b.addView(vn);
         controls.put(id, c);
 
-        // bottom: listens (web | phone) and time
-        LinearLayout bot = new LinearLayout(this);
-        bot.setGravity(Gravity.CENTER_VERTICAL);
-        bot.setPadding(0, Ui.dp(this, 8), 0, 0);
-        TextView st = Ui.text(this, "טוען צפיות…", 12, Ui.TEXT2, 500);
+        // foot: length · listens · time ✓✓
+        LinearLayout foot = new LinearLayout(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        foot.setMinimumHeight(Ui.dp(this, 20));
+        c.idle = m.optString("durationStr", "");
+        c.cur = Ui.text(this, c.idle, 11.5f, Ui.WA_SUB, 400);
+        c.cur.setTextDirection(View.TEXT_DIRECTION_LTR);
+        c.cur.setMinWidth(Ui.dp(this, 34));
+        c.cur.setFontFeatureSettings("tnum");
+        foot.addView(c.cur);
+        TextView st = Ui.text(this, "…", 11.5f, Ui.WA_SUB, 400);
         st.setTag("stats-" + id);
-        st.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
-        st.setBackground(Ui.round(Ui.dark ? 0x1FFFFFFF : (out ? 0x14000000 : Ui.BG), Ui.dp(this, 999)));
-        bot.addView(st);
-        bot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        st.setPadding(Ui.dp(this, 8), Ui.dp(this, 1), Ui.dp(this, 8), Ui.dp(this, 1));
+        st.setBackground(Ui.round(0x1F7F7F7F, Ui.dp(this, 10)));
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.setMarginStart(Ui.dp(this, 8));
+        foot.addView(st, stlp);
+        foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         String mt = m.optString("mtime", "");
-        TextView time = Ui.text(this, mt.contains(" ") ? mt.substring(mt.indexOf(' ') + 1) : mt, 12, Ui.TEXT3, 400);
+        TextView time = Ui.text(this, mt.contains(" ") ? mt.substring(mt.indexOf(' ') + 1, Math.min(mt.length(), mt.indexOf(' ') + 6)) : mt, 11.5f, Ui.WA_SUB, 400);
         time.setTextDirection(View.TEXT_DIRECTION_LTR);
-        bot.addView(time);
+        foot.addView(time);
         if (out) {
             ImageView ok = new ImageView(this);
             ok.setImageResource(R.drawable.ic_doublecheck);
-            ok.setColorFilter(Ui.ACCENT, PorterDuff.Mode.SRC_IN);
-            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16));
+            ok.setColorFilter(Ui.WA_SUB, PorterDuff.Mode.SRC_IN);
+            ok.setTag("tick-" + id);
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15));
             olp.setMarginStart(Ui.dp(this, 4));
-            bot.addView(ok, olp);
+            foot.addView(ok, olp);
         }
-        b.addView(bot);
+        b.addView(foot);
 
-        // full-width cards, mine pulled a little to the other side
+        // v2 .bub: max 78% (420), min 250; others on the right, mine on the left
         LinearLayout row = new LinearLayout(this);
         row.setGravity(out ? Gravity.END : Gravity.START);
-        int max = (int) (getResources().getDisplayMetrics().widthPixels * 0.92);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Math.min(max, Ui.dp(this, 420)), ViewGroup.LayoutParams.WRAP_CONTENT);
-        row.addView(b, blp);
-        row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+        int screen = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 20);
+        int w = Math.max(Ui.dp(this, 250) + tail, Math.min((int) (screen * 0.78), Ui.dp(this, 420) + tail));
+        row.addView(b, new LinearLayout.LayoutParams(Math.min(w, screen), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
         return row;
     }
 
@@ -766,7 +886,11 @@ public class MainActivity extends BaseActivity {
             Api.post("/messages/stats", b, r -> {
                 TextView st = list == null ? null : list.findViewWithTag("stats-" + id);
                 JSONObject s = r.data.optJSONObject("stats");
-                if (st != null && r.ok && s != null) st.setText("🌐 " + s.optInt("webListens") + "  |  📞 " + s.optInt("phoneListens"));
+                if (st != null && r.ok && s != null) {
+                    st.setText(statsText(s.optInt("webListens"), s.optInt("phoneListens")));
+                    ImageView tk = list.findViewWithTag("tick-" + id);
+                    if (tk != null && s.optInt("webListens") + s.optInt("phoneListens") > 0) tk.setColorFilter(Ui.WA_BLUE, PorterDuff.Mode.SRC_IN);
+                }
                 else if (st != null && st.getText().toString().startsWith("טוען")) st.setText("—");
                 if (--left[0] == 0) loadStatsBatch(ids, to);
             });
@@ -812,9 +936,9 @@ public class MainActivity extends BaseActivity {
                 int d = Player.duration(), p = Player.position();
                 c.seek.setProgress(d > 0 ? (int) ((long) p * 1000 / d) : 0);
                 c.cur.setText(Player.preparing ? "טוען…" : Fmt.clock(p));
-            } else if (c.seek.getProgress() != 0) {
+            } else if (c.seek.getProgress() != 0 || !c.cur.getText().toString().equals(c.idle)) {
                 c.seek.setProgress(0);
-                c.cur.setText("0:00");
+                c.cur.setText(c.idle);
             }
         }
     }
@@ -863,31 +987,31 @@ public class MainActivity extends BaseActivity {
         bottom.removeAllViews();
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
         JSONObject f = Store.config().optJSONObject("features");
         boolean recordOn = (f == null || f.optBoolean("record", true)) && Store.user().optBoolean("canRecord", true);
 
         switch (recState) {
             case IDLE: {
-                TextView status = Ui.oneLine(Ui.text(this, recordOn ? "הקלט או בחר קובץ להעלאה" : "ההקלטה לא פעילה בחשבון שלך", 14.5f, Ui.TEXT3, 400));
-                status.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 8), 0);
+                TextView status = Ui.oneLine(Ui.text(this, recordOn ? "הקלט או בחר קובץ להעלאה" : "ההקלטה לא פעילה בחשבון שלך", 15.2f, Ui.WA_SUB, 400));
+                status.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 6), 0);
                 status.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                 LinearLayout pill = new LinearLayout(this);
                 pill.setGravity(Gravity.CENTER_VERTICAL);
-                pill.setBackground(Ui.round(Ui.dark ? Ui.BG2 : Ui.BG, Ui.dp(this, 24), Ui.LINE, Math.max(1, Ui.dp(this, 1))));
+                pill.setBackground(new Bubbles.TailBubble(Ui.WA_SIDE, Ui.dp(this, 24), 0, false));
                 pill.addView(status, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
                 if (Store.user().optBoolean("canUpload")) {
-                    ImageView attach = roundIcon(R.drawable.ic_attach, Ui.TEXT3, 0, "בחירת קובץ מהמכשיר");
+                    ImageView attach = roundIcon(R.drawable.ic_attach, Ui.WA_ICON, 0, "בחירת קובץ מהמכשיר");
                     attach.setOnClickListener(v -> pickFile());
                     pill.addView(attach, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
                 }
                 row.addView(pill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                ImageView mic = roundIcon(R.drawable.ic_mic, Color.WHITE, Ui.ACCENT, "הקלטת הודעה");
-                mic.setElevation(Ui.dp(this, 3));
+                ImageView mic = roundIcon(R.drawable.ic_mic, Color.WHITE, Ui.GREEN, "הקלטת הודעה");
+                mic.setElevation(Ui.dp(this, 1.5f));
                 mic.setEnabled(recordOn);
                 mic.setAlpha(recordOn ? 1f : 0.4f);
                 mic.setOnClickListener(v -> startRecording());
-                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(Ui.dp(this, 50), Ui.dp(this, 50));
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48));
                 mlp.setMarginStart(Ui.dp(this, 8));
                 row.addView(mic, mlp);
                 bottom.addView(row);
@@ -913,7 +1037,7 @@ public class MainActivity extends BaseActivity {
                     pause.setOnClickListener(v -> togglePause());
                     row.addView(pause, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
                 }
-                ImageView stop = roundIcon(R.drawable.ic_check, Color.WHITE, Ui.PLAY_OUT, "סיום הקלטה");
+                ImageView stop = roundIcon(R.drawable.ic_check, Color.WHITE, Ui.GREEN, "סיום הקלטה");
                 stop.setOnClickListener(v -> stopForReview());
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 50), Ui.dp(this, 50));
                 slp.setMarginStart(Ui.dp(this, 6));
@@ -925,7 +1049,7 @@ public class MainActivity extends BaseActivity {
                 ImageView cancel = roundIcon(R.drawable.ic_trash, Ui.c("#ef4444"), 0, "מחיקת ההקלטה");
                 cancel.setOnClickListener(v -> cancelRecording());
                 row.addView(cancel, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
-                ImageView play = roundIcon(R.drawable.ic_play, Color.WHITE, Ui.PLAY_IN, "השמעת ההקלטה");
+                ImageView play = roundIcon(R.drawable.ic_play, Color.WHITE, Ui.GREEN, "השמעת ההקלטה");
                 play.setOnClickListener(v -> togglePreview((ImageView) v));
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
                 plp.setMarginStart(Ui.dp(this, 6));

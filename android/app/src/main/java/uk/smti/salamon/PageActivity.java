@@ -84,7 +84,7 @@ public class PageActivity extends BaseActivity {
         bar.setElevation(Ui.dp(this, 2));
         ImageView back = new ImageView(this);
         back.setImageResource(R.drawable.ic_back);
-        back.setColorFilter(Ui.TEXT, PorterDuff.Mode.SRC_IN);
+        back.setColorFilter(Ui.WA_ICON, PorterDuff.Mode.SRC_IN);
         back.setRotationY(180);
         int p = Ui.dp(this, 12);
         back.setPadding(p, p, p, p);
@@ -99,15 +99,15 @@ public class PageActivity extends BaseActivity {
             LinearLayout tt = new LinearLayout(this);
             tt.setOrientation(LinearLayout.VERTICAL);
             tt.setPaddingRelative(Ui.dp(this, 10), 0, 0, 0);
-            tt.addView(Ui.oneLine(Ui.text(this, sup ? title : "צוות עכשיו סלומון", 16.5f, Ui.TEXT, 700)));
-            subtitle = Ui.oneLine(Ui.text(this, sup ? "" : "בדרך כלל עונים תוך זמן קצר", 12.5f, Ui.TEXT3, 400));
+            tt.addView(Ui.oneLine(Ui.text(this, sup ? title : "צוות עכשיו סלומון", 16, Ui.WA_TEXT, 500)));
+            subtitle = Ui.oneLine(Ui.text(this, sup ? "" : "בדרך כלל עונים תוך זמן קצר", 12.8f, Ui.WA_SUB, 400));
             tt.addView(subtitle);
             bar.addView(tt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             if (sup) {
                 String ph = getIntent().getStringExtra(EXTRA_PHONE);
                 ImageView call = new ImageView(this);
                 call.setImageResource(R.drawable.ic_phone);
-                call.setColorFilter(Ui.TEXT, PorterDuff.Mode.SRC_IN);
+                call.setColorFilter(Ui.WA_ICON, PorterDuff.Mode.SRC_IN);
                 call.setPadding(p, p, p, p);
                 call.setBackground(Ui.ripple(null));
                 call.setContentDescription("התקשרות ללקוח");
@@ -115,10 +115,10 @@ public class PageActivity extends BaseActivity {
                 bar.addView(call, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
             }
         } else {
-            TextView t = Ui.text(this, title, 18, Ui.TEXT, 700);
+            TextView t = Ui.text(this, title, 17, Ui.WA_TEXT, 500);
             bar.addView(t);
         }
-        col.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 58)));
+        col.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 60)));
 
         FrameLayout content = new FrameLayout(this);
         content.addView(page.view());

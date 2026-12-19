@@ -31,7 +31,9 @@ public final class Ui {
     public static int BG, BG2, CARD, TEXT, TEXT2, TEXT3, LINE, ACCENT, ACCENT2, ACCENT_INK, ACCENT_SOFT,
             GOOD, GOOD_SOFT, WARN, WARN_SOFT, BAD, BAD_SOFT, INFO, INFO_SOFT, BRAND, NAVY,
             // classic site (WhatsApp style)
-            HEADER, CHAT_BG, BUBBLE_IN, BUBBLE_OUT, PLAY_IN, PLAY_OUT, NAME_IN, NAME_OUT, META, TRACK;
+            HEADER, CHAT_BG, BUBBLE_IN, BUBBLE_OUT, PLAY_IN, PLAY_OUT, NAME_IN, NAME_OUT, META, TRACK,
+            // v2 (the new website) feed / chat look
+            GREEN, WA_TEXT, WA_SUB, WA_ICON, WA_LINE, WA_SIDE, WA_DAY, WA_SYS, WA_SYS_TEXT, WA_WAVE, WA_WAVE_OUT, WA_BLUE;
     public static boolean dark;
 
     private Ui() {
@@ -57,23 +59,29 @@ public final class Ui {
         NAVY = c("#0b1f3a");
         PLAY_IN = c("#0284c7");
         PLAY_OUT = c("#16a34a");
-        // the website's look (v2): light airy background, white cards, deep navy text, green accent
+        // exactly the new website (v2): --wa-* tokens of v2.css
+        WA_BLUE = c("#53bdeb");
         if (dark) {
-            HEADER = c("#121a2b"); CHAT_BG = c("#0b1120"); BUBBLE_IN = c("#1a2438"); BUBBLE_OUT = c("#14532d");
-            NAME_IN = c("#60a5fa"); NAME_OUT = c("#6ee7b7"); META = c("#8a96ae"); TRACK = c("#2d3a57");
+            GREEN = c("#00a884"); HEADER = c("#202c33"); CHAT_BG = c("#0b141a"); BUBBLE_IN = c("#202c33"); BUBBLE_OUT = c("#005c4b");
+            WA_TEXT = c("#e9edef"); WA_SUB = c("#8696a0"); WA_SIDE = c("#111b21"); WA_LINE = c("#222d34");
+            WA_DAY = c("#182229"); WA_SYS = c("#182229"); WA_SYS_TEXT = c("#ffd279"); WA_ICON = c("#aebac1");
+            WA_WAVE = c("#4f5d66"); WA_WAVE_OUT = c("#4d8a7c");
         } else {
-            HEADER = Color.WHITE; CHAT_BG = c("#eef2f7"); BUBBLE_IN = Color.WHITE; BUBBLE_OUT = c("#dcfce7");
-            NAME_IN = c("#0f766e"); NAME_OUT = c("#15803d"); META = c("#7a849a"); TRACK = c("#dbe2ec");
+            GREEN = c("#00a884"); HEADER = c("#f0f2f5"); CHAT_BG = c("#efeae2"); BUBBLE_IN = Color.WHITE; BUBBLE_OUT = c("#d9fdd3");
+            WA_TEXT = c("#111b21"); WA_SUB = c("#667781"); WA_SIDE = Color.WHITE; WA_LINE = c("#e9edef");
+            WA_DAY = Color.WHITE; WA_SYS = c("#ffeecd"); WA_SYS_TEXT = c("#54656f"); WA_ICON = c("#54656f");
+            WA_WAVE = c("#c4c9cc"); WA_WAVE_OUT = c("#a5c9a0");
         }
+        NAME_IN = GREEN; NAME_OUT = GREEN; META = WA_SUB; TRACK = WA_WAVE;
         if (dark) {
-            BG = c("#0a0f1c"); BG2 = c("#0f1626"); CARD = c("#121a2b");
+            BG = c("#111b21"); BG2 = c("#0f1626"); CARD = c("#1b252c");
             TEXT = c("#eef2fb"); TEXT2 = c("#b7c1d6"); TEXT3 = c("#7d89a3"); LINE = c("#222d45");
             GOOD = c("#34d399"); WARN = c("#fbbf24"); BAD = c("#fb7185"); INFO = c("#60a5fa");
             GOOD_SOFT = c("#2434D399"); WARN_SOFT = c("#24F59E0B"); BAD_SOFT = c("#24F43F5E"); INFO_SOFT = c("#293B82F6");
             ACCENT = c("#22c55e");
             ACCENT_SOFT = c("#2622C55E");
         } else {
-            BG = c("#f4f6fb"); BG2 = c("#eceff6"); CARD = Color.WHITE;
+            BG = c("#f0f2f5"); BG2 = c("#eceff6"); CARD = Color.WHITE;
             TEXT = c("#0d1324"); TEXT2 = c("#3c465c"); TEXT3 = c("#7a849a"); LINE = c("#e4e8f0");
             GOOD = c("#16a34a"); WARN = c("#c2760c"); BAD = c("#dc2645"); INFO = c("#2563eb");
             GOOD_SOFT = c("#e8f7ee"); WARN_SOFT = c("#fff4e2"); BAD_SOFT = c("#fdecef"); INFO_SOFT = c("#e9f0ff");
@@ -181,8 +189,7 @@ public final class Ui {
         l.setOrientation(LinearLayout.VERTICAL);
         int p = dp(ctx, 16);
         l.setPadding(p, p, p, p);
-        l.setBackground(round(CARD, dp(ctx, 18), LINE, Math.max(1, dp(ctx, 1) / 2 + 0)));
-        l.setElevation(dark ? 0 : dp(ctx, 1.5f));
+        l.setBackground(round(CARD, dp(ctx, 22), LINE, Math.max(1, dp(ctx, 1))));
         return l;
     }
 
@@ -230,14 +237,43 @@ public final class Ui {
 
     /** Coloured circle with the first letter of a name. */
     public static TextView avatar(Context ctx, String name, int sizeDp) {
-        String s = name == null || name.trim().isEmpty() ? "?" : name.trim().substring(0, 1);
-        TextView t = text(ctx, s, sizeDp * 0.42f, Color.WHITE, 700);
+        String s = initial(name);
+        TextView t = text(ctx, s, sizeDp * 0.37f, Color.WHITE, 700);
         t.setGravity(Gravity.CENTER);
-        int[] palette = {c("#16a34a"), c("#0ea5e9"), c("#7c3aed"), c("#ea580c"), c("#db2777"), c("#0d9488"), c("#2563eb")};
-        int h = name == null ? 0 : Math.abs(name.hashCode());
-        t.setBackground(circle(palette[h % palette.length]));
+        t.setBackground(circle(colorFor(name)));
         t.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp)));
         return t;
+    }
+
+    private static final int[] PALETTE = {0xFF16a34a, 0xFF2563eb, 0xFF7c3aed, 0xFFdb2777, 0xFFea580c, 0xFF0d9488, 0xFFca8a04, 0xFF4f46e5, 0xFF0891b2, 0xFFbe123c};
+
+    /** Same colour for the same name as on the website (App.colorFor). */
+    public static int colorFor(String key) {
+        String k = key == null || key.isEmpty() ? "?" : key;
+        long h = 0;
+        for (int i = 0; i < k.length(); ) {
+            int cp = k.codePointAt(i);
+            h = (h * 31 + (cp > 0xFFFF ? Character.highSurrogate(cp) : cp)) & 0xFFFFFFFFL;
+            i += Character.charCount(cp);
+        }
+        return PALETTE[(int) (h % PALETTE.length)];
+    }
+
+    /** First letter or digit (App.initial). */
+    public static String initial(String name) {
+        if (name != null) for (int i = 0; i < name.length(); ) {
+            int cp = name.codePointAt(i);
+            if (Character.isLetterOrDigit(cp)) return new String(Character.toChars(Character.toUpperCase(cp)));
+            i += Character.charCount(cp);
+        }
+        return "?";
+    }
+
+    /** The website's soft bubble shadow (0 1px .5px rgba(11,20,26,.13)) drawn as a hairline under the shape. */
+    public static Drawable softShadow(Drawable shape, Drawable shadowShape, Context ctx) {
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{shadowShape, shape});
+        l.setLayerInset(1, 0, 0, 0, Math.max(1, dp(ctx, 1)));
+        return l;
     }
 
     public static View space(Context ctx, int dpH) {
@@ -306,10 +342,11 @@ public final class Ui {
     /** Solid gradient tile with a white icon and a soft shadow (menus, settings rows). */
     public static android.widget.FrameLayout iconTile(Context ctx, int iconRes, int hue, int sizeDp) {
         android.widget.FrameLayout f = new android.widget.FrameLayout(ctx);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{blend(hue, Color.WHITE, 0.18f), blend(hue, Color.BLACK, 0.18f)});
-        bg.setCornerRadius(dp(ctx, sizeDp * 0.32f));
+        // v2 settings icons: flat colour, rounded square
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(hue);
+        bg.setCornerRadius(dp(ctx, sizeDp * 0.3f));
         f.setBackground(bg);
-        f.setElevation(dp(ctx, 3));
         android.widget.ImageView ic = new android.widget.ImageView(ctx);
         ic.setImageResource(iconRes);
         ic.setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -332,7 +369,7 @@ public final class Ui {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10));
         row.setBackground(ripple(null));
-        row.addView(iconTile(ctx, iconRes, hue, 40), new LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40)));
+        row.addView(iconTile(ctx, iconRes, hue, 36), new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)));
         LinearLayout t = new LinearLayout(ctx);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPaddingRelative(dp(ctx, 14), 0, 0, 0);

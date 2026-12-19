@@ -38,27 +38,26 @@ public final class Bubbles {
     public static View bubble(Context ctx, boolean mine, String sender, int senderColor, String text, String time,
                               String status, String file, View.OnClickListener onFile, boolean system) {
         LinearLayout row = new LinearLayout(ctx);
-        row.setGravity(system ? Gravity.CENTER : (mine ? Gravity.START : Gravity.END));
+        // like the website (v2): mine on the left, others on the right
+        row.setGravity(system ? Gravity.CENTER : (mine ? Gravity.END : Gravity.START));
         row.setPadding(0, Ui.dp(ctx, 2), 0, Ui.dp(ctx, 2));
         if (system) {
-            // date chip, like WhatsApp
-            TextView t = Ui.text(ctx, text, 12.5f, Ui.dark ? Ui.c("#8696a0") : Ui.c("#54656f"), 500);
+            // date chip (v2 .day)
+            TextView t = Ui.text(ctx, text, 12.8f, Ui.WA_SUB, 500);
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 5), Ui.dp(ctx, 12), Ui.dp(ctx, 5));
-            t.setBackground(Ui.round(Ui.dark ? Ui.c("#182229") : Ui.c("#ffffff"), Ui.dp(ctx, 8)));
-            t.setElevation(Ui.dp(ctx, 1));
-            row.setPadding(0, Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8));
+            t.setBackground(new TailBubble(Ui.WA_DAY, Ui.dp(ctx, 8), 0, false));
+            row.setPadding(0, Ui.dp(ctx, 12), 0, Ui.dp(ctx, 8));
             row.addView(t);
             return row;
         }
         int tail = Ui.dp(ctx, 8);
         LinearLayout b = new LinearLayout(ctx);
         b.setOrientation(LinearLayout.VERTICAL);
-        // RTL: "mine" is on the right, the tail points right
-        boolean tailRight = mine;
+        // RTL: others on the right (tail points right), mine on the left (tail points left)
+        boolean tailRight = !mine;
         b.setPadding(Ui.dp(ctx, 9) + (tailRight ? 0 : tail), Ui.dp(ctx, 6), Ui.dp(ctx, 9) + (tailRight ? tail : 0), Ui.dp(ctx, 5));
-        b.setBackground(new TailBubble(mine ? Ui.BUBBLE_OUT : Ui.BUBBLE_IN, Ui.dp(ctx, 9), tail, tailRight));
-        b.setElevation(Ui.dp(ctx, 0.8f));
+        b.setBackground(new TailBubble(mine ? Ui.BUBBLE_OUT : Ui.BUBBLE_IN, Ui.dp(ctx, 8), tail, tailRight));
         if (sender != null && !sender.isEmpty() && !mine) {
             TextView s = Ui.text(ctx, sender, 13, senderColor, 700);
             s.setPadding(0, 0, 0, Ui.dp(ctx, 2));
@@ -72,7 +71,7 @@ public final class Bubbles {
             FrameLayout tile = Ui.iconTile(ctx, R.drawable.ic_file, Ui.HUE_BLUE, 36);
             tile.setElevation(0);
             f.addView(tile, new LinearLayout.LayoutParams(Ui.dp(ctx, 36), Ui.dp(ctx, 36)));
-            TextView fn = Ui.text(ctx, file, 14, Ui.TEXT, 500);
+            TextView fn = Ui.text(ctx, file, 14, Ui.WA_TEXT, 500);
             fn.setMaxLines(2);
             fn.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             fn.setPaddingRelative(Ui.dp(ctx, 10), 0, 0, 0);
@@ -84,7 +83,7 @@ public final class Bubbles {
             b.addView(f, Ui.wide(ctx, 2, 4));
         }
         if (text != null && !text.isEmpty()) {
-            TextView t = Ui.text(ctx, text, 15.5f, Ui.TEXT, 400);
+            TextView t = Ui.text(ctx, text, 15.5f, Ui.WA_TEXT, 400);
             t.setTextIsSelectable(true);
             t.setLineSpacing(0, 1.08f);
             android.text.util.Linkify.addLinks(t, android.text.util.Linkify.WEB_URLS | android.text.util.Linkify.PHONE_NUMBERS);
@@ -102,7 +101,7 @@ public final class Bubbles {
         m.setPadding(Ui.dp(ctx, 16), Ui.dp(ctx, 1), 0, 0);
         b.addView(m, Ui.wide());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (mine) lp.setMarginEnd(Ui.dp(ctx, 40)); else lp.setMarginStart(Ui.dp(ctx, 40));
+        if (mine) lp.setMarginStart(Ui.dp(ctx, 40)); else lp.setMarginEnd(Ui.dp(ctx, 40));
         row.addView(b, lp);
         b.setMinimumWidth(Ui.dp(ctx, 84));
         int max = (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.82);
@@ -176,12 +175,14 @@ public final class Bubbles {
     /** Rounded bubble with the small pointed corner at the top, like WhatsApp. */
     static final class TailBubble extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float r, tail;
         private final boolean right;
         private final Path path = new Path();
 
         TailBubble(int color, float radius, float tail, boolean right) {
             paint.setColor(color);
+            shadow.setColor(Ui.dark ? 0x40000000 : 0x210B141A);
             this.r = radius;
             this.tail = tail;
             this.right = right;
@@ -192,17 +193,18 @@ public final class Bubbles {
             path.reset();
             float l = b.left + (right ? 0 : tail), t = b.top, rr = b.right - (right ? tail : 0), bt = b.bottom;
             RectF body = new RectF(l, t, rr, bt);
-            float[] radii = right ? new float[]{r, r, 0, 0, r, r, r, r} : new float[]{0, 0, r, r, r, r, r, r};
+            float[] radii = tail <= 0 ? new float[]{r, r, r, r, r, r, r, r} : right ? new float[]{r, r, 0, 0, r, r, r, r} : new float[]{0, 0, r, r, r, r, r, r};
             path.addRoundRect(body, radii, Path.Direction.CW);
+            if (tail <= 0) return;
             Path tip = new Path();
             if (right) {
                 tip.moveTo(rr - 1, t);
                 tip.lineTo(b.right, t);
-                tip.quadTo(b.right - tail * 0.35f, t + tail * 0.3f, rr - 1, t + tail * 1.25f);
+                tip.lineTo(rr - 1, t + tail * 1.6f);
             } else {
                 tip.moveTo(l + 1, t);
                 tip.lineTo(b.left, t);
-                tip.quadTo(b.left + tail * 0.35f, t + tail * 0.3f, l + 1, t + tail * 1.25f);
+                tip.lineTo(l + 1, t + tail * 1.6f);
             }
             tip.close();
             path.op(tip, Path.Op.UNION);
@@ -210,6 +212,10 @@ public final class Bubbles {
 
         @Override
         public void draw(Canvas c) {
+            c.save();
+            c.translate(0, Math.max(1f, Math.min(2f, r / 8f)));
+            c.drawPath(path, shadow);
+            c.restore();
             c.drawPath(path, paint);
         }
 
@@ -241,37 +247,26 @@ public final class Bubbles {
     }
 
     static final class Wallpaper extends Drawable {
-        private final Drawable[] icons;
-        private final int cell, size, bg;
+        private final int bg;
+        private final android.graphics.Paint paint = new android.graphics.Paint();
 
+        /** The website's (v2) doodle tile: 120x120 drawn at 240dp, black 7% (white 4.5% at night). */
         Wallpaper(Context ctx) {
-            int[] res = {R.drawable.ic_chat, R.drawable.ic_bell, R.drawable.ic_mic, R.drawable.ic_megaphone, R.drawable.ic_headset, R.drawable.ic_phone, R.drawable.ic_groups};
-            icons = new Drawable[res.length];
-            int tint = Ui.dark ? 0x0AFFFFFF : 0x0A0F2A4A;
-            for (int i = 0; i < res.length; i++) {
-                icons[i] = ctx.getDrawable(res[i]).mutate();
-                icons[i].setColorFilter(tint, PorterDuff.Mode.SRC_IN);
-            }
-            cell = Ui.dp(ctx, 64);
-            size = Ui.dp(ctx, 20);
             bg = Ui.CHAT_BG;
+            int tile = Ui.dp(ctx, 240);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(tile, tile, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            Drawable d = ctx.getDrawable(R.drawable.wall_doodle).mutate();
+            d.setColorFilter(Ui.dark ? 0x0BFFFFFF : 0x12000000, PorterDuff.Mode.SRC_IN);
+            d.setBounds(0, 0, tile, tile);
+            d.draw(c);
+            paint.setShader(new android.graphics.BitmapShader(bmp, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT));
         }
 
         @Override
         public void draw(Canvas c) {
             c.drawColor(bg);
-            android.graphics.Rect b = getBounds();
-            int n = 0;
-            for (int y = b.top - cell / 2, row = 0; y < b.bottom + cell; y += cell, row++) {
-                for (int x = b.left + (row % 2 == 0 ? 0 : cell / 2); x < b.right + cell; x += cell) {
-                    Drawable d = icons[(n++ * 3 + row) % icons.length];
-                    c.save();
-                    c.rotate(((n * 37) % 50) - 25, x + size / 2f, y + size / 2f);
-                    d.setBounds(x, y, x + size, y + size);
-                    d.draw(c);
-                    c.restore();
-                }
-            }
+            c.drawRect(getBounds(), paint);
         }
 
         @Override
