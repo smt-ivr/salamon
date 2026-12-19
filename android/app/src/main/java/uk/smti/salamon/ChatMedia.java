@@ -192,7 +192,7 @@ public final class ChatMedia {
             root.setMinimumWidth(Ui.dp(ctx, 230));
 
             FrameLayout b = new FrameLayout(ctx);
-            b.setBackground(Ui.circle(Ui.c("#00a884")));
+            b.setBackground(Ui.circle(Ui.ACCENT));
             b.setForeground(Ui.ripple(null));
             btn = new ImageView(ctx);
             btn.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);

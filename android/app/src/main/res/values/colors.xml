@@ -2,5 +2,8 @@
 <resources>
     <color name="brand">#EA580C</color>
     <color name="brand_dark">#0B1220</color>
-    <color name="bg">#F6F7FB</color>
+    <color name="bg">#F4F6FB</color>
+    <color name="accent">#16A34A</color>
+    <color name="accent_night">#22C55E</color>
+    <color name="bg_night">#0A0F1C</color>
 </resources>

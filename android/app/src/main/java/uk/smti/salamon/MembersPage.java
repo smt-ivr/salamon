@@ -102,7 +102,7 @@ public class MembersPage extends Page {
             root.addView(avatarBox, new LinearLayout.LayoutParams(Ui.dp(a, 42), Ui.dp(a, 42)));
             LinearLayout t = new LinearLayout(a);
             t.setOrientation(LinearLayout.VERTICAL);
-            t.setPadding(Ui.dp(a, 12), 0, 0, 0);
+            t.setPaddingRelative(Ui.dp(a, 12), 0, 0, 0);
             t.addView(name);
             t.addView(sub);
             sub.setTextDirection(View.TEXT_DIRECTION_RTL);
