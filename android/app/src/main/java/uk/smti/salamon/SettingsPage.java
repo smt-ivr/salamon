@@ -242,9 +242,12 @@ public class SettingsPage extends Page {
             LinearLayout adm = Ui.card(a);
             adm.addView(Ui.text(a, "🛡️ מרכז השליטה", 15, Ui.TEXT, 700));
             adm.addView(Ui.muted(a, "ניהול מלא מתוך האפליקציה: לקוחות, צ׳אט, מכשירים, שליחת התראות ושליטה מרחוק."), Ui.wide(a, 4, 0));
-            Button go = Ui.button(a, "פתיחת מרכז השליטה", true);
+            Button sup = Ui.button(a, "תמיכה · לקוחות", true);
+            sup.setOnClickListener(v -> PageActivity.open(a, "support"));
+            adm.addView(sup, Ui.wide(a, 12, 0));
+            Button go = Ui.button(a, "פתיחת מרכז השליטה", false);
             go.setOnClickListener(v -> WebActivity.openAdmin(a));
-            adm.addView(go, Ui.wide(a, 12, 0));
+            adm.addView(go, Ui.wide(a, 8, 0));
             col.addView(adm, Ui.wide(a, 0, 16));
         }
 

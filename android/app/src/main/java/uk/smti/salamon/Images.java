@@ -42,8 +42,9 @@ public final class Images {
     }
 
     /** The file links check the site's sign-in cookie; the app sends its own account the same way. */
-    private static String cookie() {
-        return "sal_s=" + Store.token();
+    static String cookie() {
+        String adm = Store.adminToken();
+        return "sal_s=" + Store.token() + (adm.isEmpty() ? "" : "; sal_a=" + adm);
     }
 
     public static void load(ImageView v, String url, int maxPx) {

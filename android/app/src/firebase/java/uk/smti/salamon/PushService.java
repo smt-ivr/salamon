@@ -20,7 +20,7 @@ public class PushService extends FirebaseMessagingService {
         if (title == null) return;
         String type = d.get("type");
         // the screen the message belongs to is open right now: it updates itself, no notification
-        if (MainActivity.isShowing(type, d.get("groupId"))) return;
+        if (MainActivity.isShowing(type, "admin_chat".equals(type) ? d.get("phone") : d.get("groupId"))) return;
         Notifier.show(this, type, title, d.get("body") == null ? "" : d.get("body"), d.get("tag"),
                 "admin_chat".equals(type) ? d.get("phone") : d.get("groupId"), d.get("fileId"));
         if ("feed".equals(type) && d.get("fileId") != null) {

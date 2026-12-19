@@ -143,9 +143,13 @@ public final class Notifier {
         }
 
         // reply to the team straight from the notification
-        if (type.equals("chat") && Build.VERSION.SDK_INT >= 24) {
+        // (the manager answers the customer the same way)
+        boolean adminReply = type.equals("admin_chat") && groupId != null && !groupId.isEmpty();
+        if ((type.equals("chat") || adminReply) && Build.VERSION.SDK_INT >= 24) {
             RemoteInput ri = new RemoteInput.Builder(KEY_REPLY).setLabel("כתבו תשובה…").build();
-            PendingIntent rp = PendingIntent.getBroadcast(ctx, 4401, new Intent(ctx, ReplyReceiver.class).putExtra("tag", tag),
+            Intent ri2 = new Intent(ctx, ReplyReceiver.class).putExtra("tag", tag);
+            if (adminReply) ri2.putExtra("phone", groupId);
+            PendingIntent rp = PendingIntent.getBroadcast(ctx, adminReply ? tag.hashCode() : 4401, ri2,
                     PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
             b.addAction(new Notification.Action.Builder(Icon.createWithResource(ctx, R.drawable.ic_reply), "השב", rp).addRemoteInput(ri).build());
         }
@@ -222,6 +226,7 @@ public final class Notifier {
             android.os.Bundle in = RemoteInput.getResultsFromIntent(intent);
             CharSequence text = in == null ? null : in.getCharSequence(KEY_REPLY);
             String tag = intent.getStringExtra("tag");
+            String phone = intent.getStringExtra("phone");
             if (text == null || text.toString().trim().isEmpty()) return;
             Store.init(ctx);
             PendingResult pr = goAsync();
@@ -230,7 +235,10 @@ public final class Notifier {
                 try {
                     JSONObject b = new JSONObject();
                     b.put("text", text.toString().trim());
-                    ok = Api.postNow("/chat/send", b).ok;
+                    if (phone != null && !phone.isEmpty()) {
+                        b.put("targetPhone", phone);
+                        ok = AdminApi.postNow("/admin/chat/send", b).ok;
+                    } else ok = Api.postNow("/chat/send", b).ok;
                 } catch (Exception ignored) {
                 }
                 createChannels(ctx);
