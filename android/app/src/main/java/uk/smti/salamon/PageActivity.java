@@ -34,7 +34,7 @@ public class PageActivity extends BaseActivity {
 
     /** The manager's conversation with one customer (native, with recording, camera and files). */
     public static void openSupportChat(Context ctx, String phone, String name) {
-        Intent i = new Intent(ctx, PageActivity.class).putExtra(EXTRA_PAGE, "support_chat").putExtra(EXTRA_PHONE, phone).putExtra(EXTRA_NAME, name);
+        Intent i = new Intent(ctx, SupportChatActivity.class).putExtra(EXTRA_PAGE, "support_chat").putExtra(EXTRA_PHONE, phone).putExtra(EXTRA_NAME, name);
         if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(i);
     }
@@ -139,6 +139,7 @@ public class PageActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        current = this;
         foreground = true;
         page.onShow();
     }
