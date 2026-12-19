@@ -196,10 +196,7 @@ public class MainActivity extends BaseActivity {
             else PageActivity.open(this, "support");
         }
         else if ("group".equals(type)) {
-            Intent i = new Intent(this, PageActivity.class).putExtra(PageActivity.EXTRA_PAGE, "groups");
-            String g = intent.getStringExtra(Notifier.EXTRA_GROUP);
-            if (g != null) i.putExtra(PageActivity.EXTRA_GROUP, g);
-            startActivity(i);
+            WebActivity.openGroups(this, intent.getStringExtra(Notifier.EXTRA_GROUP));
         }
     }
 
@@ -316,7 +313,7 @@ public class MainActivity extends BaseActivity {
         announceBtn = headerIcon(R.drawable.ic_megaphone, Ui.HUE_AMBER, "מודעה", v -> showAnnouncement());
         announceBtn.setVisibility(View.GONE);
         header.addView(announceBtn);
-        groupsBtn = headerIcon(R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", v -> PageActivity.open(this, "groups"));
+        groupsBtn = headerIcon(R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", v -> WebActivity.openGroups(this, null));
         header.addView(groupsBtn);
         FrameLayout chatWrap = new FrameLayout(this);
         chatWrap.addView(headerIcon(R.drawable.ic_headset, Ui.HUE_BLUE, Sync.isAdmin() ? "תמיכה · לקוחות" : "צ׳אט עם ההנהלה", v -> PageActivity.open(this, Sync.isAdmin() ? "support" : "chat")));
@@ -394,7 +391,7 @@ public class MainActivity extends BaseActivity {
         }
         add.accept(Ui.iconRow(this, R.drawable.ic_users, Ui.HUE_INDIGO, "משתתפים", "כל הרשומים במערכת"), () -> PageActivity.open(this, "members"));
         add.accept(Ui.iconRow(this, R.drawable.ic_headset, Ui.HUE_BLUE, "צ׳אט עם ההנהלה", "שאלות, בקשות וקבצים"), () -> PageActivity.open(this, "chat"));
-        add.accept(Ui.iconRow(this, R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", "השיחות שלך"), () -> PageActivity.open(this, "groups"));
+        add.accept(Ui.iconRow(this, R.drawable.ic_groups, Ui.HUE_TEAL, "קבוצות", "השיחות שלך"), () -> WebActivity.openGroups(this, null));
         add.accept(Ui.iconRow(this, R.drawable.ic_settings, Ui.HUE_SLATE, "הגדרות", "התראות, שעות שקטות, נעילה"), () -> PageActivity.open(this, "settings"));
         add.accept(Ui.iconRow(this, R.drawable.ic_refresh, Ui.HUE_GREEN, "רענון", "טעינה מחדש של ההודעות"), () -> {
             refresh(false);
@@ -489,10 +486,26 @@ public class MainActivity extends BaseActivity {
             }
             boolean first = renderedHash.isEmpty();
             renderedHash = hash.toString();
-            page = 1;
-            noMore = fresh.size() < PAGE;
-            items.clear();
-            items.addAll(fresh);
+            if (silent && page > 1 && !items.isEmpty()) {
+                // older pages are loaded: keep them, put the new messages on top and drop deleted ones from the first page
+                java.util.Set<String> freshIds = new java.util.HashSet<>();
+                for (JSONObject m : fresh) freshIds.add(fileId(m));
+                long oldestFresh = fresh.isEmpty() ? Long.MAX_VALUE : idNum(fresh.get(fresh.size() - 1));
+                List<JSONObject> merged = new ArrayList<>(fresh);
+                for (JSONObject m : items) {
+                    if (freshIds.contains(fileId(m))) continue;
+                    if (idNum(m) >= oldestFresh) continue; // was in the first page and is gone now
+                    merged.add(m);
+                }
+                items.clear();
+                items.addAll(merged);
+            } else {
+                page = 1;
+                // the server pages the phone system's folder (recordings + their text files), so a page can hold fewer than PAGE
+                noMore = fresh.size() < Math.min(PAGE, 10);
+                items.clear();
+                items.addAll(fresh);
+            }
             render(first || !silent ? Scroll.BOTTOM : Scroll.KEEP_BOTTOM_IF_NEAR);
             if (!fresh.isEmpty()) {
                 long newest = idNum(fresh.get(0));
@@ -520,9 +533,14 @@ public class MainActivity extends BaseActivity {
             }
             JSONArray arr = r.data.optJSONArray("messages");
             int n = arr == null ? 0 : arr.length();
-            for (int i = 0; i < n; i++) items.add(arr.optJSONObject(i));
+            java.util.Set<String> have = new java.util.HashSet<>();
+            for (JSONObject m : items) have.add(fileId(m));
+            for (int i = 0; i < n; i++) {
+                JSONObject m = arr.optJSONObject(i);
+                if (m != null && have.add(fileId(m))) items.add(m);
+            }
             page++;
-            noMore = n < PAGE;
+            noMore = n == 0;
             render(Scroll.KEEP_POSITION);
         });
     }
