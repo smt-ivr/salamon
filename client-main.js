@@ -5,6 +5,17 @@ let globalAudio = document.createElement('audio');
 let currentPlayingId = null;
 let pollingInterval = null;
 
+// הגיעו בלחיצה מהאזור האישי של SMT (smti.uk/my): מחליפים אישור חתום בחיבור רגיל. לא הצליח? נשארים במסך הכניסה הרגיל
+async function smtEnter(project, exchange) {
+  if (location.hash !== '#smt') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const r = await fetch('/my/api/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: project }), signal: AbortSignal.timeout(8000) });
+    const { pass } = await r.json();
+    if (pass) await exchange(pass);
+  } catch (e) { /* מסך הכניסה הרגיל */ }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     injectMainModals(); // הזרקת המודלים ל-HTML
     
@@ -32,10 +43,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     } else {
         if (savedUserToken) {
+            if (location.hash === '#smt') history.replaceState(null, '', location.pathname + location.search);
             state.userToken = savedUserToken;
             silentLogin(savedUserToken);
         } else {
             showView('init-view');
+            smtEnter('salamon', (credential) => handleGoogleLoginResponse({ credential }));
         }
     }
     
